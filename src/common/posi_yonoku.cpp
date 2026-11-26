@@ -8,6 +8,10 @@
 
 using namespace std;
 
+// Internal locations: opponent hand 0..7, player hand 38..45.
+// Board cell (column, row) is 14 + column + 5 * row, with both coordinates in 0..3.
+// Other locations are padding; 99 denotes no ZDD object and must not index its array.
+// ZDD object order; opponent hand 0..7, board 8..23, player hand 24..31.
 constexpr unsigned char location_to_object_index[46] = {
     0, 1, 2, 3, 4, 5, 6, 7,
     99, 99, 99, 99, 99,
@@ -19,6 +23,8 @@ constexpr unsigned char location_to_object_index[46] = {
     24, 25, 26, 27, 28, 29, 30, 31
 };
 
+// Board codes: empty, W, B, WW, WB, BW, BB. Stack order is bottom then top.
+// Only the top piece contributes to a connected component; height-two stacks are locked.
 constexpr LocationInfo board_object_info[7] = {
      { 0, {'.', '.'} },
      { 1, {'W', '.'} },
@@ -29,6 +35,8 @@ constexpr LocationInfo board_object_info[7] = {
      { 2, {'B', 'B'} }
 };
 
+// Hand codes: empty, White, Black, hidden color (U).
+// The hidden-color code is 3 here, whereas get_object_state_id() returns 7 for U.
 constexpr LocationInfo hand_object_info[4] = {
      { 0, {'.', '.'} },
      { 1, {'W', '.'} },
@@ -36,6 +44,8 @@ constexpr LocationInfo hand_object_info[4] = {
      { 1, {'U', '.'} }
 };
 
+// Initialize playable locations and the component-search workspace.
+// Padding locations are not initialized here; callers must filter them through the mapping.
 Position::Position() noexcept {
   for(int loc = 0; loc < 46; loc++){
     if(location_to_object_index[loc] < 32){
@@ -45,6 +55,8 @@ Position::Position() noexcept {
   for(int loc = 0; loc < 16; loc++) m_component_visited[loc] = 0;
 }
 
+// Legacy ID constructor retained unchanged; it does not skip padding locations.
+// Current callers use the default constructor followed by load_configuration().
 Position::Position(unsigned long long int x, const ZDD& zdd) noexcept {
   unsigned char array_objid[32];
   zdd.decode_configuration(x, array_objid, 32);
@@ -63,6 +75,8 @@ Position::Position(unsigned long long int x, const ZDD& zdd) noexcept {
 }
 
 // Decode a ZDD ID and fill all playable locations.
+// The ZDD must match the caller's viewpoint and iteration; padding locations are skipped.
+// This operation replaces the position and does not create an undo snapshot.
 void Position::load_configuration(unsigned long long int x, const ZDD& zdd) noexcept {
   unsigned char array_objid[32];
   zdd.decode_configuration(x, array_objid, 32);
@@ -81,6 +95,9 @@ void Position::load_configuration(unsigned long long int x, const ZDD& zdd) noex
   }
 }
 
+// Load row n of the physical-board array using board-object codes.
+// The caller supplies a valid row and initializes padding entries (normally to zero).
+// This changes the whole stored position, including padding locations.
 void Position::load_compatible_configuration(unsigned char compatible_boards[12][46], int n) noexcept {
   for(int i = 0; i < 46; i++) {
     assert(compatible_boards[n][i] < 7);
@@ -88,6 +105,8 @@ void Position::load_compatible_configuration(unsigned char compatible_boards[12]
   }
 }
 
+// Use the first compatible physical board to build the opponent's information state.
+// This modifies the position; restore it before using the original configuration again.
 bool Position::opponent_has_hidden_information(unsigned char compatible_boards[12][46], int viewpoint, int iteration) noexcept {
   unsigned char opponent_compatible_boards[12][46] = {};
   load_compatible_configuration(compatible_boards, 0);
@@ -101,6 +120,8 @@ bool Position::opponent_has_hidden_information(unsigned char compatible_boards[1
 }
 
 // Reinterpret the configuration from the other player's viewpoint.
+// Swap the two eight-slot hands without rotating the board or swapping W/B colors.
+// The caller separately flips the viewpoint argument (0 White, 1 Black).
 void Position::switch_to_opponent_view() noexcept {
   LocationInfo a = board_object_info[0];
   LocationInfo b = board_object_info[0];
@@ -122,7 +143,9 @@ void Position::switch_to_opponent_view() noexcept {
   }
 }
 
-// Preserve the first visible hand pieces and hide subsequent colors.
+// Preserve the first nonempty player-hand slot in increaing internal index order.
+// It is the next piece to be placed; later player-hand colors become U.
+// Empty slots and the opponent hand are unchanged.
 void Position::hide_player_hand_colors() noexcept {
   int flg_unk = 0;
   for(int i = 0; i < 8; i++) {
@@ -136,6 +159,8 @@ void Position::hide_player_hand_colors() noexcept {
   }
 }
 
+// Print opponent and player hands, then the board with bottom/top pieces per cell.
+// The player hand is printed in reverse internal order.
 void Position::print() const noexcept {
   for(int i = 0; i < 8; i++) {
     cout << m_locations[i].pieces[0];
@@ -157,9 +182,13 @@ void Position::print() const noexcept {
   cout << "   ^^^^^^^^^^^^^^^" << endl;
 }
 
+// Four orthogonal board steps and a zero step for choosing not to move.
 constexpr int movement_offsets[5] = {-5, -1, 0, 1, 5};
 
 // Preserve action ordering: place a piece, then enumerate optional board moves.
+// iteration counts completed turns: even means White moves, odd means Black moves.
+// viewpoint identifies the visible-information perspective, not necessarily the mover.
+// This function fills actions without modifying the board; terminal_result resets scratch state.
 int Position::generate_legal_actions(Action actions[1000], int viewpoint, int iteration) noexcept {
   assert(viewpoint == 0 || viewpoint == 1);
   assert(iteration >= 0 && iteration <= 15);
@@ -196,11 +225,15 @@ int Position::generate_legal_actions(Action actions[1000], int viewpoint, int it
     }
   }
 
+  // This counter spans the placement loop in the existing implementation.
+  // Its scope is preserved here; it is not a per-placement counter.
   int generated_move_count = 0;
 
   for(int loc = 14; loc < 33; loc++){
     if (location_to_object_index[loc] == 99) continue;
     if (m_locations[loc].height >= 1) continue;
+    // A zero-offset move is the same no-movement action for any source piece.
+    // Emit is at most once for this placement destination.
     f = 0;
     
     for(int loc2 = 14; loc2 < 33; loc2++) {
@@ -213,7 +246,8 @@ int Position::generate_legal_actions(Action actions[1000], int viewpoint, int it
       for(int direction_index = 0; direction_index < 5; direction_index++) {
 	int direction_offset = movement_offsets[direction_index];
 	assert(loc2 + direction_offset >= 0 && loc2 + direction_offset <= 45);
-	
+
+	// Reject padding and locked destinations. Hand sources 0 and 38 mark the first placement by each player, when board movement is not allowed.
 	if(location_to_object_index[loc2 + direction_offset] == 99 || m_locations[loc2 + direction_offset].height == 2
 	   || hand_source == 0 || hand_source == 38 || (f == 1 && direction_offset == 0))
 	  continue;
@@ -230,6 +264,8 @@ int Position::generate_legal_actions(Action actions[1000], int viewpoint, int it
   return action_count;
 }
 
+// Translate bottom/top piece characters into a physical-board object code.
+// U is code 7 here; it is translated to the hand-specific code by get_zdd_id().
 int Position::get_object_state_id(const LocationInfo& a) noexcept {
   int ret = -1;
   if(a.pieces[0] == '.' && a.pieces[1] == '.') {
@@ -253,6 +289,12 @@ int Position::get_object_state_id(const LocationInfo& a) noexcept {
 }
 
 // Enumerate physical color assignments consistent with the current information.
+// Known pieces and their stack order stay fixed; only hidden player-hand colors vary.
+// Both colors hand eith pieces in total. so visible counts determine hidden totals.
+// The two four-slot hand groups impose additional restrictions on color assignments.
+// The largest case implemented bellow one slot in each group (up to 3 * 4 rows).
+// The caller supplies capacity for 12 rows, zero-initializes it, and uses only returned rows.
+// This function reads the position; it does not replace it.
 int Position::enumerate_compatible_configurations(unsigned char compatible_boards[12][46], int viewpoint, int iteration) noexcept {
   assert(0 <= iteration && iteration < 16);
   assert(0 <= viewpoint && viewpoint <= 1);
@@ -283,11 +325,14 @@ int Position::enumerate_compatible_configurations(unsigned char compatible_board
       }
     }
   }
+  // The variables above counted visible pieces; now convert them to hidden totals.
   hidden_black_count = 8 - hidden_black_count;
   hidden_white_count = 8 - hidden_white_count;
   assert(hidden_black_count >= 0 && hidden_black_count <= 8);
   assert(hidden_white_count >= 0 && hidden_white_count <= 8);
   if(viewpoint == 0) {
+
+    // In the final two layers, the compatible configuration is already determined.
     if(iteration >= 14) {
       for(int i = 0; i < 46; i++) {
 	if(location_to_object_index[i] > 31) continue;
@@ -298,6 +343,8 @@ int Position::enumerate_compatible_configurations(unsigned char compatible_board
       compatible_configuration_count++;
     } else {
       if(hidden_black_count == 1) {
+
+	// Hidden slots extend into the first four-slot player-hand group.
 	if(first_unknown_location < 42) {
 	  for(int i = 0; i < 4; i++) {
 	    for(int j = 0; j < 42; j++) {
@@ -344,6 +391,7 @@ int Position::enumerate_compatible_configurations(unsigned char compatible_board
 	    compatible_configuration_count++;
 	  }
 	}
+	// Place one hidden Black piece in each of the two hand groups.
       } else if(hidden_black_count == 2) {
 	for(int k = 0; k < 42 - first_unknown_location; k++) {
 	  for(int i = 0; i < 4; i++) {
@@ -392,6 +440,8 @@ int Position::enumerate_compatible_configurations(unsigned char compatible_board
       }
     }
   } else {
+
+    // In the final two layers, the compatible configuration is already determined.
     if(iteration >= 14) {
       for(int i = 0; i < 46; i++) {
 	if(location_to_object_index[i] > 31) continue;
@@ -401,6 +451,8 @@ int Position::enumerate_compatible_configurations(unsigned char compatible_board
       compatible_configuration_count++;
     } else {
       if(hidden_white_count == 1) {
+
+	// Hidden slots extend into the first four-slot player-hand group.
 	if(first_unknown_location < 42) {
 	  for(int i = 0; i < 4; i++) {
 	    for(int j = 0; j < 42; j++) {
@@ -447,6 +499,7 @@ int Position::enumerate_compatible_configurations(unsigned char compatible_board
 	    compatible_configuration_count++;
 	  }
 	}
+	// Symmetric case: place one hidden White piece in each hand group.
       } else if(hidden_white_count == 2) {
 	for(int k = 0; k < 42 - first_unknown_location; k++) {
 	  for(int i = 0; i < 4; i++) {
@@ -498,6 +551,9 @@ int Position::enumerate_compatible_configurations(unsigned char compatible_board
   return compatible_configuration_count;
 }
 
+// Encode the current information state using the supplied viewpoint/layer ZDD.
+// Call hide_player_hand_colors() or switch_to_opponent_view() when projecting a physical board.
+// The caller must ensure that the configuration belongs to the supplied ZDD.
 unsigned long long int Position::get_zdd_id(const ZDD& zdd) const noexcept {
   unsigned char before_array[32] = {};
   int before_array_iter = 0;
@@ -558,6 +614,9 @@ unsigned long long int Position::get_zdd_id(const ZDD& zdd) const noexcept {
   return zdd.encode_configuration(before_array, 32);
 }
 
+// Legacy movement helper, not the legal-action generator used by current analysis.
+// Retained unchanged; its eight-direction loop exceeds the five-element offset table.
+// Do not use it as a substitute for generate_legal_actions().
 bool Position::has_legacy_white_move() const noexcept {
   for(int loc = 7; loc < 42; loc++){
     if (location_to_object_index[loc] == 99) continue;
@@ -575,7 +634,9 @@ bool Position::has_legacy_white_move() const noexcept {
   return false;
 }
 
-// Flood-fill a connected group of equal-colored top pieces.
+// Flood-fill orthogonally connected top pieces of color z using board coordinates.
+// m_component_visited prevents double counting; reset it before an independent search.
+// This helper modifies only the component-search workspace.
 int Position::count_connected_pieces(int x, int y, int z) noexcept {
   assert(x >= -1 && x <= 4);
   assert(y >= -1 && y <= 4);
@@ -592,6 +653,9 @@ int Position::count_connected_pieces(int x, int y, int z) noexcept {
   return 1 + count_connected_pieces(x + 1, y, z) + count_connected_pieces(x, y + 1, z) + count_connected_pieces(x - 1, y, z) + count_connected_pieces(x, y - 1, z);
 }
 
+// Check components touching a or b (internal location indices).
+// Return 1 for White, 2 for Black, or 0 if neither checked component has size >= 4.
+// This is a local component helper, not a viewpoint-relative terminal test.
 int Position::check_placement_component(int a, int b) noexcept {
   int result;
   for(int k = 0; k < 16; k++) m_component_visited[k] = 0;
@@ -618,7 +682,11 @@ int Position::check_placement_component(int a, int b) noexcept {
   return 0;
 }
 
-// Determine the result from visible connected components and turn order.
+// Inspect the current board without applying an action; iteration is the next turn.
+// Components use top-piece colors, and a size of at least four meets the win condition.
+// If both colors qualify, the next mover wins in this pre-action position.
+// Results 2/3 mean win/loss for viewpoint, not for the player to move.
+// This test does not return a full-board draw; apply_action() handles the final placement.
 int Position::terminal_result(int viewpoint, int iteration) noexcept {
   int i, j;
   int result1, result2;
@@ -670,11 +738,14 @@ int Position::terminal_result(int viewpoint, int iteration) noexcept {
   return result2;
 }
 
+// Test the two final hand slots only; this is not a scan of every hand slot.
 bool Position::are_hand_endpoints_empty() noexcept {
   if(m_locations[7].pieces[0] == '.' && m_locations[45].pieces[0] == '.') return true;
   else return false;
 }
 
+// Legacy consistency checker, not used by the current analysis.
+// Its ranges and empty-slot indexing need review before use with the current representation.
 bool Position::check_legacy_configuration() noexcept {
   int nw = 0;
   int nb = 0;
@@ -744,7 +815,10 @@ bool Position::check_legacy_configuration() noexcept {
   return true;
 }
 
-// Apply placement and movement, then evaluate the resulting components.
+// Apply the supplied action in place; no undo snapshot is kept.
+// The caller provides a legal action and a physical board with resolved piece colors.
+// iteration identifies the turn being played, and viewpoint selects the result perspective.
+// Reload a saved compatible configuration before evaluation another action.
 int Position::apply_action(const Action& action, int viewpoint, int iteration) noexcept {
   int placement_component_size = -100;
   int post_move_component_size = -100;
@@ -778,7 +852,9 @@ int Position::apply_action(const Action& action, int viewpoint, int iteration) n
       for(int k = 0; k < 16; k++) m_component_visited[k] = 0;
     }
   }
-  
+
+  // Movement may preserve, break, cover, or create a component made by placement.
+  // Recheck the affected top pieces before choosing the final outcome.
   if(action.move_source != 100 && action.move_destination != 100) {
     assert(action.move_source >= 0 && action.move_source <= 45);
     assert(action.move_destination >= 0 && action.move_destination <= 45);
@@ -787,6 +863,7 @@ int Position::apply_action(const Action& action, int viewpoint, int iteration) n
     m_locations[action.move_source].pieces[m_locations[action.move_source].height - 1] = '.';
     m_locations[action.move_source].height--;
     if(iteration > 0) {
+      // No component qualified at placement: inspect the movement destination.
       if(white_component_found == 0 && black_component_found == 0) {
 	post_move_component_size =
 	  count_connected_pieces((action.move_destination - 14) % 5, (action.move_destination - 14) / 5,
@@ -843,7 +920,9 @@ int Position::apply_action(const Action& action, int viewpoint, int iteration) n
       }
     }
   }
-  
+
+  // Here iteration is the mover's turn: if both colors qualify, that mover loses.
+  // If neither qualifies after the last placement (iteration 15), return draw (10).
   if(viewpoint == 0) {
     if(white_component_found == 1 && black_component_found == 1) {
       if(iteration % 2 == 0) return 3;
@@ -877,11 +956,9 @@ int Position::apply_action(const Action& action, int viewpoint, int iteration) n
   }
 }
 
-void Position::count_locked_pieces(
-			       int& white_count,
-			       int& black_count
-			       ) const noexcept
-{
+// Count bottom pieces covered by another piece; the upper piece is not counted.
+// The output parameters count White and Black separately across the 4-by-4 board.
+void Position::count_locked_pieces(int& white_count, int& black_count) const noexcept {
   white_count = 0;
   black_count = 0;
 
