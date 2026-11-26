@@ -147,17 +147,17 @@ namespace {
     }
   }
 
-  unsigned evaluate_child(Posi position, const Action& action, int iteration, int source_viewpoint, int child_viewpoint, const ChildLayer& child) {
-    const int result = position.make_action(action, source_viewpoint, iteration);
+  unsigned evaluate_child(Position position, const Action& action, int iteration, int source_viewpoint, int child_viewpoint, const ChildLayer& child) {
+    const int result = position.apply_action(action, source_viewpoint, iteration);
     if(result == 2) return v_win;
     if(result == 3) return v_lose;
     if(result == 10) return v_draw;
     if(result != 0 || !child.table)
       throw std::runtime_error("Unexpected action result when evaluating a child");
 
-    if(source_viewpoint == child_viewpoint) position.make_posi_myself();
-    else position.make_posi_opponent();
-    const auto child_id = position.getzddnum(*child.zdd);
+    if(source_viewpoint == child_viewpoint) position.hide_player_hand_colors();
+    else position.switch_to_opponent_view();
+    const auto child_id = position.get_zdd_id(*child.zdd);
     if(child_id >= child.configuration_count)
       throw std::runtime_error("Child ID outside the result table: " + std::to_string(child_id));
 
@@ -169,17 +169,17 @@ namespace {
 
   // A plan must satisfy the requested outcome for every compatible board.
   // On the viewpoint's turn one qualifying action is enough; otherwise all are required.
-  bool supports_outcome(Posi position, int iteration, int viewpoint, int child_viewpoint,
+  bool supports_outcome(Position position, int iteration, int viewpoint, int child_viewpoint,
 			const ChildLayer& child, bool require_win) {
     Action actions[1000]{};
-    const int action_count = position.compute_actions(actions, viewpoint, iteration);
+    const int action_count = position.generate_legal_actions(actions, viewpoint, iteration);
     if(action_count == -1) return true;
     if(action_count == -2) return false;
     if(action_count <= 0 || action_count > 1000)
       throw std::runtime_error("Invalid legal action count");
 
     CompatibleBoards boards{};
-    const int board_count = position.getunknowninfo(boards, viewpoint, iteration);
+    const int board_count = position.enumerate_compatible_configurations(boards, viewpoint, iteration);
     if(board_count <= 0 || board_count > 12)
       throw std::runtime_error("Invalid compatible board count");
 
@@ -187,7 +187,7 @@ namespace {
     for(int action_index = 0; action_index < action_count; ++action_index) {
       bool supported = true;
       for(int board_index = 0; board_index < board_count; ++board_index) {
-	position.make_posi_n(boards, board_index);
+	position.load_compatible_configuration(boards, board_index);
 	const unsigned label = evaluate_child(position, actions[action_index], iteration, viewpoint, child_viewpoint, child);
 	if(label != v_win && (require_win || (label != v_notlose && label != v_draw))) {
 	  supported = false;
@@ -199,16 +199,16 @@ namespace {
     return !viewpoint_to_move;
   }
 
-  bool supports_opponent_outcome(Posi position, int iteration, int viewpoint, int child_viewpoint, const ChildLayer& child, bool require_win) {
+  bool supports_opponent_outcome(Position position, int iteration, int viewpoint, int child_viewpoint, const ChildLayer& child, bool require_win) {
     CompatibleBoards boards{};
-    const int board_count = position.getunknowninfo(boards, viewpoint, iteration);
+    const int board_count = position.enumerate_compatible_configurations(boards, viewpoint, iteration);
     if(board_count <= 0 || board_count > 12)
       throw std::runtime_error("Invalid compatible board count");
 
     // Check each compatible board from the opponent's information perspective.
     for(int board_index = 0; board_index < board_count; ++board_index) {
-      position.make_posi_n(boards, board_index);
-      position.make_posi_opponent();
+      position.load_compatible_configuration(boards, board_index);
+      position.switch_to_opponent_view();
       if(!supports_outcome(position, iteration, 1 - viewpoint, child_viewpoint, child, require_win))
 	return false;
     }
@@ -232,9 +232,9 @@ namespace {
     const auto count = configuration_counts[viewpoint][16 - iteration];
     for(ConfigurationId id = 0; id < count; ++id) {
       const unsigned label = parent->get_value(id);
-      Posi position;
-      position.make_posi(id, parent_zdd);
-      const int terminal = position.TerminalTest(viewpoint, iteration);
+      Position position;
+      position.load_configuration(id, parent_zdd);
+      const int terminal = position.terminal_result(viewpoint, iteration);
       bool valid = false;
       try {
 	if(terminal == 2 || terminal == 3) {

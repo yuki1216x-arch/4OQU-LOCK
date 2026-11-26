@@ -666,33 +666,35 @@ static void run_worker(int iteration, int viewpoint, const ZDD& parent_zdd, cons
     queue_lock.unlock();
 
     unsigned long long int configuration_id = work_item->get_id();
-    Posi position;
-    position.make_posi(configuration_id, parent_zdd);
+    Position position;
+    position.load_configuration(configuration_id, parent_zdd);
     Action actions[1000] = {};
     unsigned char compatible_boards[12][46] = {};
-    int action_count_or_result = position.compute_actions(actions, viewpoint, iteration);
-    int belief_state_size = position.getunknowninfo(compatible_boards, viewpoint, iteration);
+    int action_count_or_result = position.generate_legal_actions(actions, viewpoint, iteration);
+    int belief_state_size = position.enumerate_compatible_configurations(compatible_boards, viewpoint, iteration);
     assert(action_count_or_result == -2 || action_count_or_result == -1 || (action_count_or_result > 0 && action_count_or_result < max_legal_action_count));
     assert(belief_state_size > 0 && belief_state_size <= max_belief_state_size);
 
     work_item->set(action_count_or_result, belief_state_size);
     if(action_count_or_result > 0) {
       int opponent_action_counts[2][max_belief_state_size], opponent_belief_state_sizes[2][max_belief_state_size];
-      long long int child_configuration_ids[2][max_legal_action_count][max_belief_state_size], opponent_child_configuration_ids[2][max_belief_state_size][max_legal_action_count][max_belief_state_size];
+      long long int
+	child_configuration_ids[2][max_legal_action_count][max_belief_state_size],
+	opponent_child_configuration_ids[2][max_belief_state_size][max_legal_action_count][max_belief_state_size];
 
       // Child view index: 0 uses the parent viewpoint; 1 uses its opponent.
       for(int child_view_index = 0; child_view_index < 2; child_view_index++) {
 	for(int j = 0; j < action_count_or_result; j++) {
 	  for(int m = 0; m < belief_state_size; m++) {
-	    position.make_posi_n(compatible_boards, m);
-	    int action_result = position.make_action(actions[j], viewpoint, iteration);
+	    position.load_compatible_configuration(compatible_boards, m);
+	    int action_result = position.apply_action(actions[j], viewpoint, iteration);
 	    if(action_result == 0) {
 	      if(child_view_index == 0) {
-		position.make_posi_myself();
-		child_configuration_ids[child_view_index][j][m] = position.getzddnum(self_view_child_zdd);
+		position.hide_player_hand_colors();
+		child_configuration_ids[child_view_index][j][m] = position.get_zdd_id(self_view_child_zdd);
 	      } else {
-		position.make_posi_opponent();
-		child_configuration_ids[child_view_index][j][m] = position.getzddnum(opponent_view_child_zdd);
+		position.switch_to_opponent_view();
+		child_configuration_ids[child_view_index][j][m] = position.get_zdd_id(opponent_view_child_zdd);
 	      }
 	    } else {
 	      if(action_result == 3) child_configuration_ids[child_view_index][j][m] = -3;
@@ -706,29 +708,29 @@ static void run_worker(int iteration, int viewpoint, const ZDD& parent_zdd, cons
 	}
       }
 
-      position.make_posi(configuration_id, parent_zdd);
+      position.load_configuration(configuration_id, parent_zdd);
       // Child view index: 0 uses the parent viewpoint; 1 uses its opponent.
       for(int child_view_index = 0; child_view_index < 2; child_view_index++) {
 	for(int j = 0; j < belief_state_size; j++) {
 	  Action opponent_actions[1000] = {};
 	  unsigned char opponent_compatible_boards[12][46] = {};
-	  position.make_posi_n(compatible_boards, j);
-	  position.make_posi_opponent();
-	  opponent_action_counts[child_view_index][j] = position.compute_actions(opponent_actions, 1 - viewpoint, iteration);
-	  opponent_belief_state_sizes[child_view_index][j] = position.getunknowninfo(opponent_compatible_boards, 1 - viewpoint, iteration);
+	  position.load_compatible_configuration(compatible_boards, j);
+	  position.switch_to_opponent_view();
+	  opponent_action_counts[child_view_index][j] = position.generate_legal_actions(opponent_actions, 1 - viewpoint, iteration);
+	  opponent_belief_state_sizes[child_view_index][j] = position.enumerate_compatible_configurations(opponent_compatible_boards, 1 - viewpoint, iteration);
 	  assert(opponent_action_counts[child_view_index][j] > 0 && opponent_action_counts[child_view_index][j] < max_legal_action_count);
 	  assert(opponent_belief_state_sizes[child_view_index][j] > 0 && opponent_belief_state_sizes[child_view_index][j] <= max_belief_state_size);
 	  for(int k = 0; k < opponent_action_counts[child_view_index][j]; k++) {
 	    for(int m = 0; m < opponent_belief_state_sizes[child_view_index][j]; m++) {
-	      position.make_posi_n(opponent_compatible_boards, m);
-	      int action_result = position.make_action(opponent_actions[k], 1 - viewpoint, iteration);
+	      position.load_compatible_configuration(opponent_compatible_boards, m);
+	      int action_result = position.apply_action(opponent_actions[k], 1 - viewpoint, iteration);
 	      if(action_result == 0) {
 		if(child_view_index == 0) {
-		  position.make_posi_opponent();
-		  opponent_child_configuration_ids[child_view_index][j][k][m] = position.getzddnum(self_view_child_zdd);
+		  position.switch_to_opponent_view();
+		  opponent_child_configuration_ids[child_view_index][j][k][m] = position.get_zdd_id(self_view_child_zdd);
 		} else {
-		  position.make_posi_myself();
-		  opponent_child_configuration_ids[child_view_index][j][k][m] = position.getzddnum(opponent_view_child_zdd);
+		  position.hide_player_hand_colors();
+		  opponent_child_configuration_ids[child_view_index][j][k][m] = position.get_zdd_id(opponent_view_child_zdd);
 		}
 	      } else {
 		if(action_result == 3) opponent_child_configuration_ids[child_view_index][j][k][m] = -3;

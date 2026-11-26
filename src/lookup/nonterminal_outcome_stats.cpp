@@ -74,7 +74,7 @@ OutcomeStats analyze(int turn, int viewpoint)
 
   // Reconstruct postions using the ZDD for this viewpoint.
   ZDD zdd(viewpoint, turn);
-  Posi position;
+  Position position;
 
   // Statistics
   OutcomeStats stats;
@@ -85,10 +85,10 @@ OutcomeStats analyze(int turn, int viewpoint)
       if(reachability_table.get(configuration_id) != 1) continue;
 
       // Reconstruct the position.
-      position.make_posi(configuration_id, zdd);
+      position.load_configuration(configuration_id, zdd);
 
       // Skip terminal positions.
-      if(position.TerminalTest(viewpoint, turn) != 0) continue;
+      if(position.terminal_result(viewpoint, turn) != 0) continue;
 
       // Get the outcome label.
       const unsigned int outcome_label = result_table.get_value(configuration_id);

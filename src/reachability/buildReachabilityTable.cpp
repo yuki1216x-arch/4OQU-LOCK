@@ -88,32 +88,32 @@ int main(int argc, char* argv[]) {
   Table child_table(16 - iteration, output_path.c_str(), reachability_bits_per_entry, configuration_count);
   const ZDD parent_zdd(viewpoint, previous_iteration);
   const ZDD child_zdd(viewpoint, iteration);
-  Posi position;
+  Position position;
   unsigned long long newly_reachable_count = 0;
   
   // Apply legal actions to every board compatible with each reachable parent.
   for(unsigned long long parent_id = 0; parent_id < parent_count; ++parent_id) {
     if(parent_table.get(parent_id) == unreachable) continue;
     
-    position.make_posi(parent_id, parent_zdd);
+    position.load_configuration(parent_id, parent_zdd);
     Action actions[1000] = {};
     unsigned char compatible_boards[12][46] = {};
-    const int action_count = position.compute_actions(actions, viewpoint, previous_iteration);
-    const int belief_state_size = position.getunknowninfo(compatible_boards, viewpoint, previous_iteration);
+    const int action_count = position.generate_legal_actions(actions, viewpoint, previous_iteration);
+    const int belief_state_size = position.enumerate_compatible_configurations(compatible_boards, viewpoint, previous_iteration);
     assert(belief_state_size > 0);
     
     for(int action_index = 0; action_index < action_count; ++action_index) {
       for(int board_index = 0; board_index < belief_state_size; ++board_index) {
-	position.make_posi_n(compatible_boards, board_index);
-	position.make_action(actions[action_index], viewpoint, previous_iteration);
-	position.make_posi_myself();
-	const auto child_id = position.getzddnum(child_zdd);
+	position.load_compatible_configuration(compatible_boards, board_index);
+	position.apply_action(actions[action_index], viewpoint, previous_iteration);
+	position.hide_player_hand_colors();
+	const auto child_id = position.get_zdd_id(child_zdd);
 	if(child_table.get(child_id) == unreachable) {
 	  child_table.set(child_id, reachable);
 	  ++newly_reachable_count;
 	}
       }
-      position.make_posi(parent_id, parent_zdd);
+      position.load_configuration(parent_id, parent_zdd);
     }
     if(parent_id % 100000000 == 0) {
       std::cout << "[progress] Parent ID: " << parent_id << ", newly reachable configurations: " << newly_reachable_count << '\n';

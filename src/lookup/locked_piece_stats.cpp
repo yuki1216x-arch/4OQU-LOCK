@@ -9,7 +9,6 @@
 
 using namespace std;
 
-
 // Indexed by viewpoint (0: White, 1: Black) and 16 minus the turn.
 constexpr unsigned long long int configuration_counts[2][17] {
     {0ULL, 63952986240ULL, 55896469200ULL, 34197443280ULL,
@@ -36,7 +35,6 @@ int main(int argc, char* argv[])
   
   const int turn = atoi(argv[1]);
   const int viewpoint = atoi(argv[2]);
-  
   
   if(turn < 0 || turn > 16) {
     cerr << "Error: turn must be between 0 and 16." << endl;
@@ -83,7 +81,7 @@ int main(int argc, char* argv[])
   
   // Reconstruct positions using the ZDD for this viewpoint.  
   ZDD zdd(viewpoint, turn);
-  Posi position;
+  Position position;
   
   // Statistics
   
@@ -144,7 +142,7 @@ int main(int argc, char* argv[])
     }
 
     // Create the position corresponding to this ID.
-    position.make_posi(configuration_id, zdd);
+    position.load_configuration(configuration_id, zdd);
 
     // Count locked pieces.
     int locked_white = 0;
@@ -184,7 +182,7 @@ int main(int argc, char* argv[])
      *   non-0 : terminal
      */
     
-    if(position.TerminalTest(viewpoint, turn) == 0) {
+    if(position.terminal_result(viewpoint, turn) == 0) {
       nonterminal_reachable_count[locked_white][locked_black]++;
       total_nonterminal_reachable++;
       

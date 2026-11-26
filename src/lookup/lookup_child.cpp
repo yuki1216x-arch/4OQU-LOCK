@@ -73,17 +73,17 @@ int main(int argc, char *argv[]) {
     std::cout << "this configuration is win" << endl;
   }
 
-  Posi position;
+  Position position;
 
   assert(configuration_id < configuration_counts[viewpoint][16 - iteration]);
-  position.make_posi(configuration_id, *parent_zdd);
+  position.load_configuration(configuration_id, *parent_zdd);
   std::cout << "ID of this configuration: " << configuration_id << endl;
   position.print();
 
   Action actions[1000] = {};
   unsigned char compatible_boards[12][46] = {};
-  int action_count_or_result = position.compute_actions(actions, viewpoint, iteration);
-  int belief_state_size = position.getunknowninfo(compatible_boards, viewpoint, iteration);
+  int action_count_or_result = position.generate_legal_actions(actions, viewpoint, iteration);
+  int belief_state_size = position.enumerate_compatible_configurations(compatible_boards, viewpoint, iteration);
 
   int no_loss_found = 0;
 
@@ -124,13 +124,13 @@ int main(int argc, char *argv[]) {
 	unsigned long long int child_configuration_id = 0;
 	bool has_child_configuration = false;
 	for(int compatible_index = 0; compatible_index < belief_state_size; compatible_index++) {
-	  position.make_posi_n(compatible_boards, compatible_index);
-	  int action_result = position.make_action(actions[action_index], viewpoint, iteration);
+	  position.load_compatible_configuration(compatible_boards, compatible_index);
+	  int action_result = position.apply_action(actions[action_index], viewpoint, iteration);
 	  if(action_result == 0) {
 	    has_child_configuration = true;
 	    if(child_view_index == 0) {
-	      position.make_posi_myself();
-	      child_configuration_id = position.getzddnum(*child_zdd);
+	      position.hide_player_hand_colors();
+	      child_configuration_id = position.get_zdd_id(*child_zdd);
 	      int child_label = child_table.get_value(child_configuration_id);
 	      assert(child_label >= 0 && child_label <= 5);
 	      if(child_label == v_win) {
@@ -146,8 +146,8 @@ int main(int argc, char *argv[]) {
 		drawing_child_count++;
 	      }
 	    } else {
-	      position.make_posi_opponent();
-	      child_configuration_id = position.getzddnum(*opponent_child_zdd);
+	      position.switch_to_opponent_view();
+	      child_configuration_id = position.get_zdd_id(*opponent_child_zdd);
 	      int child_label = opponent_child_table.get_value(child_configuration_id);
 	      assert(child_label >= 0 && child_label <= 5);
 	      if(child_label == v_win) {
@@ -177,7 +177,7 @@ int main(int argc, char *argv[]) {
 	
 	if(winning_child_count == belief_state_size) {
 	  std::cout << "child number " << action_index << " is win(table" << child_view_index << ")" << endl;
-	  std::cout << "Action is (" << actions[action_index].po << ", " << actions[action_index].loc1 << ", " << actions[action_index].loc2 << ", " << actions[action_index].loc3 << ")" << endl;
+	  std::cout << "Action is (" << actions[action_index].hand_source << ", " << actions[action_index].placement_destination << ", " << actions[action_index].move_source << ", " << actions[action_index].move_destination << ")" << endl;
 	  if(has_child_configuration) std::cout << "after id is " << child_configuration_id << endl;
 	  std::cout << "game_length = " << action_win_length << endl;
 	  std::cout << endl;

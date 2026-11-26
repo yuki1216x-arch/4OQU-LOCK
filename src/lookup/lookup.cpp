@@ -112,8 +112,8 @@ int main(int argc, char* argv[]) {
     if(label >= label_names.size()) throw std::runtime_error("Invalid outcome label.");
 
     std::cout << "ID of this configuration: " << configuration_id << "\n";
-    Posi position;
-    position.make_posi(configuration_id, zdd);
+    Position position;
+    position.load_configuration(configuration_id, zdd);
     position.print();
     std::cout << "label index = " << label << ", label: " << label_names[label] << '\n';
   } catch (const std::exception& error) {

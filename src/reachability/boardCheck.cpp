@@ -62,14 +62,14 @@ int main(int argc, char* argv[]) {
   const auto configuration_count = configuration_counts[viewpoint][16 - iteration];
   const Table reachability_table(16 - iteration, database_path.c_str(), reachability_bits_per_entry, configuration_count);
   const ZDD zdd(viewpoint, iteration);
-  Posi position;
+  Position position;
   unsigned long long unreachable_count = 0;
 
   // Print each configuration marked unreachable in the selected table.
   for(unsigned long long configuration_id = 0; configuration_id < configuration_count; ++configuration_id) {
     if(reachability_table.get(configuration_id) != unreachable) continue;
     std::cout << unreachable_count++ << '\n';
-    position.make_posi(configuration_id, zdd);
+    position.load_configuration(configuration_id, zdd);
     position.print();
   }
   std::cout << "Unreachable configuration: " << unreachable_count << '\n';
