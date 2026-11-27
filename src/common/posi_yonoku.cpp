@@ -47,49 +47,49 @@ constexpr LocationInfo hand_object_info[4] = {
 // Initialize playable locations and the component-search workspace.
 // Padding locations are not initialized here; callers must filter them through the mapping.
 Position::Position() noexcept {
-  for(int loc = 0; loc < 46; loc++){
-    if(location_to_object_index[loc] < 32){
-      m_locations[loc] = board_object_info[0];
+  for(int location_index = 0; location_index < 46; location_index++){
+    if(location_to_object_index[location_index] < 32){
+      m_locations[location_index] = board_object_info[0];
     }
   }
-  for(int loc = 0; loc < 16; loc++) m_component_visited[loc] = 0;
+  for(int location_index = 0; location_index < 16; location_index++) m_component_visited[location_index] = 0;
 }
 
 // Legacy ID constructor retained unchanged; it does not skip padding locations.
 // Current callers use the default constructor followed by load_configuration().
-Position::Position(unsigned long long int x, const ZDD& zdd) noexcept {
-  unsigned char array_objid[32];
-  zdd.decode_configuration(x, array_objid, 32);
-  for(int loc = 0; loc < 46; loc++){
-    unsigned int locid = location_to_object_index[loc];
-    assert(locid < 32 || locid == 99);
-    if(loc >= 38) {
-      assert(array_objid[locid] < 4);
-      m_locations[loc] = hand_object_info[array_objid[locid]];
+Position::Position(unsigned long long int configuration_id, const ZDD& zdd) noexcept {
+  unsigned char object_state_ids[32];
+  zdd.decode_configuration(configuration_id, object_state_ids, 32);
+  for(int location_index = 0; location_index < 46; location_index++){
+    unsigned int object_index = location_to_object_index[location_index];
+    assert(object_index < 32 || object_index == 99);
+    if(location_index >= 38) {
+      assert(object_state_ids[object_index] < 4);
+      m_locations[location_index] = hand_object_info[object_state_ids[object_index]];
     } else {
-      assert(array_objid[locid] < 7);
-      m_locations[loc] = board_object_info[array_objid[locid]];
+      assert(object_state_ids[object_index] < 7);
+      m_locations[location_index] = board_object_info[object_state_ids[object_index]];
     }
   }
-  for(int loc = 0; loc < 16; loc++) m_component_visited[loc] = 0;
+  for(int location_index = 0; location_index < 16; location_index++) m_component_visited[location_index] = 0;
 }
 
 // Decode a ZDD ID and fill all playable locations.
 // The ZDD must match the caller's viewpoint and iteration; padding locations are skipped.
 // This operation replaces the position and does not create an undo snapshot.
-void Position::load_configuration(unsigned long long int x, const ZDD& zdd) noexcept {
-  unsigned char array_objid[32];
-  zdd.decode_configuration(x, array_objid, 32);
+void Position::load_configuration(unsigned long long int configuration_id, const ZDD& zdd) noexcept {
+  unsigned char object_state_ids[32];
+  zdd.decode_configuration(configuration_id, object_state_ids, 32);
   
-  for(int loc = 0; loc < 46; loc++){
-    unsigned int locid = location_to_object_index[loc];
-    if(locid < 32) {
-      if(loc >= 38) {
-	assert(array_objid[locid] < 4);
-	m_locations[loc] = hand_object_info[array_objid[locid]];
+  for(int location_index = 0; location_index < 46; location_index++){
+    unsigned int object_index = location_to_object_index[location_index];
+    if(object_index < 32) {
+      if(location_index >= 38) {
+	assert(object_state_ids[object_index] < 4);
+	m_locations[location_index] = hand_object_info[object_state_ids[object_index]];
       } else {
-	assert(array_objid[locid] < 7);
-	m_locations[loc] = board_object_info[array_objid[locid]];
+	assert(object_state_ids[object_index] < 7);
+	m_locations[location_index] = board_object_info[object_state_ids[object_index]];
       }
     }
   }
@@ -98,10 +98,10 @@ void Position::load_configuration(unsigned long long int x, const ZDD& zdd) noex
 // Load row n of the physical-board array using board-object codes.
 // The caller supplies a valid row and initializes padding entries (normally to zero).
 // This changes the whole stored position, including padding locations.
-void Position::load_compatible_configuration(unsigned char compatible_boards[12][46], int n) noexcept {
-  for(int i = 0; i < 46; i++) {
-    assert(compatible_boards[n][i] < 7);
-    m_locations[i] = board_object_info[compatible_boards[n][i]];
+void Position::load_compatible_configuration(unsigned char compatible_boards[12][46], int configuration_index) noexcept {
+  for(int location_index = 0; location_index < 46; location_index++) {
+    assert(compatible_boards[configuration_index][location_index] < 7);
+    m_locations[location_index] = board_object_info[compatible_boards[configuration_index][location_index]];
   }
 }
 
@@ -123,22 +123,22 @@ bool Position::opponent_has_hidden_information(unsigned char compatible_boards[1
 // Swap the two eight-slot hands without rotating the board or swapping W/B colors.
 // The caller separately flips the viewpoint argument (0 White, 1 Black).
 void Position::switch_to_opponent_view() noexcept {
-  LocationInfo a = board_object_info[0];
-  LocationInfo b = board_object_info[0];
-  int flg_unk = 0;
-  for(int i = 0; i < 8; i++) {
-    a = m_locations[i];
-    b = m_locations[38 + i];
-    m_locations[i] = b;
-    m_locations[38 + i] = a;
+  LocationInfo opponent_hand_slot = board_object_info[0];
+  LocationInfo player_hand_slot = board_object_info[0];
+  int visible_piece_found = 0;
+  for(int hand_index = 0; hand_index < 8; hand_index++) {
+    opponent_hand_slot = m_locations[hand_index];
+    player_hand_slot = m_locations[38 + hand_index];
+    m_locations[hand_index] = player_hand_slot;
+    m_locations[38 + hand_index] = opponent_hand_slot;
   }
-  for(int i = 0; i < 8; i++) {
-    if(m_locations[38 + i].pieces[0] == '.') continue;
-    if(flg_unk == 1) {
-      m_locations[38 + i] = hand_object_info[3];
+  for(int hand_index = 0; hand_index < 8; hand_index++) {
+    if(m_locations[38 + hand_index].pieces[0] == '.') continue;
+    if(visible_piece_found == 1) {
+      m_locations[38 + hand_index] = hand_object_info[3];
     }
-    if(flg_unk == 0 && m_locations[38 + i].pieces[0] != '.') {
-      flg_unk = 1;
+    if(visible_piece_found == 0 && m_locations[38 + hand_index].pieces[0] != '.') {
+      visible_piece_found = 1;
     }
   }
 }
@@ -147,14 +147,14 @@ void Position::switch_to_opponent_view() noexcept {
 // It is the next piece to be placed; later player-hand colors become U.
 // Empty slots and the opponent hand are unchanged.
 void Position::hide_player_hand_colors() noexcept {
-  int flg_unk = 0;
-  for(int i = 0; i < 8; i++) {
-    if(m_locations[38 + i].pieces[0] == '.') continue;
-    if(flg_unk == 1) {
-      m_locations[38 + i] = hand_object_info[3];
+  int visible_piece_found = 0;
+  for(int hand_index = 0; hand_index < 8; hand_index++) {
+    if(m_locations[38 + hand_index].pieces[0] == '.') continue;
+    if(visible_piece_found == 1) {
+      m_locations[38 + hand_index] = hand_object_info[3];
     }
-    if(flg_unk == 0 && m_locations[38 + i].pieces[0] != '.') {
-      flg_unk = 1;
+    if(visible_piece_found == 0 && m_locations[38 + hand_index].pieces[0] != '.') {
+      visible_piece_found = 1;
     }
   }
 }
@@ -162,19 +162,19 @@ void Position::hide_player_hand_colors() noexcept {
 // Print opponent and player hands, then the board with bottom/top pieces per cell.
 // The player hand is printed in reverse internal order.
 void Position::print() const noexcept {
-  for(int i = 0; i < 8; i++) {
-    cout << m_locations[i].pieces[0];
+  for(int row_or_hand_index = 0; row_or_hand_index < 8; row_or_hand_index++) {
+    cout << m_locations[row_or_hand_index].pieces[0];
   }
   cout << "\n";
-  for(int i = 45; i > 37; i--) {
-    cout << m_locations[i].pieces[0];
+  for(int row_or_hand_index = 45; row_or_hand_index > 37; row_or_hand_index--) {
+    cout << m_locations[row_or_hand_index].pieces[0];
   }
   cout << "\n";
   cout << "   _______________\n";
-  for(int i = 0; i < 4; i++){
+  for(int row_or_hand_index = 0; row_or_hand_index < 4; row_or_hand_index++){
     cout << "   " << "|" << " ";
-    for(int j = 0; j < 4; j++){
-      cout << m_locations[14 + 5 * i + j].pieces[0] << m_locations[14 + 5 * i + j].pieces[1]
+    for(int column = 0; column < 4; column++){
+      cout << m_locations[14 + 5 * row_or_hand_index + column].pieces[0] << m_locations[14 + 5 * row_or_hand_index + column].pieces[1]
                 << " ";
     }
         cout << "|\n";
@@ -193,32 +193,32 @@ int Position::generate_legal_actions(Action actions[1000], int viewpoint, int it
   assert(viewpoint == 0 || viewpoint == 1);
   assert(iteration >= 0 && iteration <= 15);
   
-  int bc = terminal_result(viewpoint, iteration);
+  int terminal_status = terminal_result(viewpoint, iteration);
 
-  if(bc == 2) {
+  if(terminal_status == 2) {
     return -1;
-  } else if(bc == 3) {
+  } else if(terminal_status == 3) {
     return -2;
-  } else if(bc == 1) {
+  } else if(terminal_status == 1) {
     return -3;
   }
   
   int action_count = 0;
   int hand_source = -1;
-  int f;
+  int no_movement_emitted;
   
   if(iteration % 2 == viewpoint) {
-    for(int position = 38; position < 46; position++) {
-      if(m_locations[position].height == 1) {
-	hand_source = position;
+    for(int hand_index = 38; hand_index < 46; hand_index++) {
+      if(m_locations[hand_index].height == 1) {
+	hand_source = hand_index;
 	assert(hand_source >= 38 && 46 > hand_source);
 	break;
       }
     }
   } else {
-    for(int position = 0; position < 8; position++) {
-      if(m_locations[position].height == 1) {
-	hand_source = position;
+    for(int hand_index = 0; hand_index < 8; hand_index++) {
+      if(m_locations[hand_index].height == 1) {
+	hand_source = hand_index;
 	assert(hand_source >= 0 && 8 > hand_source);
 	break;
       }
@@ -229,36 +229,36 @@ int Position::generate_legal_actions(Action actions[1000], int viewpoint, int it
   // Its scope is preserved here; it is not a per-placement counter.
   int generated_move_count = 0;
 
-  for(int loc = 14; loc < 33; loc++){
-    if (location_to_object_index[loc] == 99) continue;
-    if (m_locations[loc].height >= 1) continue;
+  for(int placement_index = 14; placement_index < 33; placement_index++){
+    if (location_to_object_index[placement_index] == 99) continue;
+    if (m_locations[placement_index].height >= 1) continue;
     // A zero-offset move is the same no-movement action for any source piece.
     // Emit is at most once for this placement destination.
-    f = 0;
+    no_movement_emitted = 0;
     
-    for(int loc2 = 14; loc2 < 33; loc2++) {
-      if (location_to_object_index[loc2] == 99) continue;
-      if (m_locations[loc2].height == 2) continue;
-      if (m_locations[loc2].height == 0) continue;
-      if (loc2 == loc) continue;
-      assert(m_locations[loc2].height == 1);
+    for(int move_source_index = 14; move_source_index < 33; move_source_index++) {
+      if (location_to_object_index[move_source_index] == 99) continue;
+      if (m_locations[move_source_index].height == 2) continue;
+      if (m_locations[move_source_index].height == 0) continue;
+      if (move_source_index == placement_index) continue;
+      assert(m_locations[move_source_index].height == 1);
       
       for(int direction_index = 0; direction_index < 5; direction_index++) {
 	int direction_offset = movement_offsets[direction_index];
-	assert(loc2 + direction_offset >= 0 && loc2 + direction_offset <= 45);
+	assert(move_source_index + direction_offset >= 0 && move_source_index + direction_offset <= 45);
 
 	// Reject padding and locked destinations. Hand sources 0 and 38 mark the first placement by each player, when board movement is not allowed.
-	if(location_to_object_index[loc2 + direction_offset] == 99 || m_locations[loc2 + direction_offset].height == 2
-	   || hand_source == 0 || hand_source == 38 || (f == 1 && direction_offset == 0))
+	if(location_to_object_index[move_source_index + direction_offset] == 99 || m_locations[move_source_index + direction_offset].height == 2
+	   || hand_source == 0 || hand_source == 38 || (no_movement_emitted == 1 && direction_offset == 0))
 	  continue;
 	generated_move_count++;
-	if(direction_offset == 0) f = 1;
+	if(direction_offset == 0) no_movement_emitted = 1;
 	assert(action_count < 1000);
-	actions[action_count++] = { hand_source, loc, loc2, loc2 + direction_offset };
+	actions[action_count++] = { hand_source, placement_index, move_source_index, move_source_index + direction_offset };
       }
     }
     assert(action_count < 1000);
-    if(generated_move_count == 0) actions[action_count++] = { hand_source, loc, 100, 100 };
+    if(generated_move_count == 0) actions[action_count++] = { hand_source, placement_index, 100, 100 };
   }
   assert(action_count < 1000);
   return action_count;
@@ -266,26 +266,26 @@ int Position::generate_legal_actions(Action actions[1000], int viewpoint, int it
 
 // Translate bottom/top piece characters into a physical-board object code.
 // U is code 7 here; it is translated to the hand-specific code by get_zdd_id().
-int Position::get_object_state_id(const LocationInfo& a) noexcept {
-  int ret = -1;
-  if(a.pieces[0] == '.' && a.pieces[1] == '.') {
-    ret = 0;
-  } else if(a.pieces[0] == 'W' && a.pieces[1] == '.') {
-    ret = 1;
-  } else if(a.pieces[0] == 'B' && a.pieces[1] == '.') {
-    ret = 2;
-  } else if(a.pieces[0] == 'W' && a.pieces[1] == 'W') {
-    ret = 3;
-  } else if(a.pieces[0] == 'W' && a.pieces[1] == 'B') {
-    ret = 4;
-  } else if(a.pieces[0] == 'B' && a.pieces[1] == 'W') {
-    ret = 5;
-  } else if(a.pieces[0] == 'B' && a.pieces[1] == 'B') {
-    ret = 6;
-  } else if(a.pieces[0] == 'U' && a.pieces[1] == '.') {
-    ret = 7;
+int Position::get_object_state_id(const LocationInfo& location) noexcept {
+  int object_state_id = -1;
+  if(location.pieces[0] == '.' && location.pieces[1] == '.') {
+    object_state_id = 0;
+  } else if(location.pieces[0] == 'W' && location.pieces[1] == '.') {
+    object_state_id = 1;
+  } else if(location.pieces[0] == 'B' && location.pieces[1] == '.') {
+    object_state_id = 2;
+  } else if(location.pieces[0] == 'W' && location.pieces[1] == 'W') {
+    object_state_id = 3;
+  } else if(location.pieces[0] == 'W' && location.pieces[1] == 'B') {
+    object_state_id = 4;
+  } else if(location.pieces[0] == 'B' && location.pieces[1] == 'W') {
+    object_state_id = 5;
+  } else if(location.pieces[0] == 'B' && location.pieces[1] == 'B') {
+    object_state_id = 6;
+  } else if(location.pieces[0] == 'U' && location.pieces[1] == '.') {
+    object_state_id = 7;
   }
-  return ret;
+  return object_state_id;
 }
 
 // Enumerate physical color assignments consistent with the current information.
@@ -304,24 +304,24 @@ int Position::enumerate_compatible_configurations(unsigned char compatible_board
   int unknown_found = 0;
   int first_unknown_location = -1;
   int compatible_configuration_count = 0;
-  for(int i = 0; i < 46; i++) {
-    if(get_object_state_id(m_locations[i]) == 0 || location_to_object_index[i] > 31) continue;
-    if(get_object_state_id(m_locations[i]) == 1) {
+  for(int candidate_index = 0; candidate_index < 46; candidate_index++) {
+    if(get_object_state_id(m_locations[candidate_index]) == 0 || location_to_object_index[candidate_index] > 31) continue;
+    if(get_object_state_id(m_locations[candidate_index]) == 1) {
       hidden_white_count += 1;
-    } else if(get_object_state_id(m_locations[i]) == 2) {
+    } else if(get_object_state_id(m_locations[candidate_index]) == 2) {
       hidden_black_count += 1;
-    } else if(get_object_state_id(m_locations[i]) == 3) {
+    } else if(get_object_state_id(m_locations[candidate_index]) == 3) {
       hidden_white_count += 2;
-    } else if(get_object_state_id(m_locations[i]) == 4 || get_object_state_id(m_locations[i]) == 5) {
+    } else if(get_object_state_id(m_locations[candidate_index]) == 4 || get_object_state_id(m_locations[candidate_index]) == 5) {
       hidden_black_count += 1;
       hidden_white_count += 1;
-    } else if(get_object_state_id(m_locations[i]) == 6) {
+    } else if(get_object_state_id(m_locations[candidate_index]) == 6) {
       hidden_black_count += 2;
-    } else if(get_object_state_id(m_locations[i]) == 7) {
+    } else if(get_object_state_id(m_locations[candidate_index]) == 7) {
       unknown_piece_count++;
       if(unknown_found == 0) {
 	unknown_found = 1;
-	first_unknown_location = i;
+	first_unknown_location = candidate_index;
       }
     }
   }
@@ -334,11 +334,11 @@ int Position::enumerate_compatible_configurations(unsigned char compatible_board
 
     // In the final two layers, the compatible configuration is already determined.
     if(iteration >= 14) {
-      for(int i = 0; i < 46; i++) {
-	if(location_to_object_index[i] > 31) continue;
+      for(int candidate_index = 0; candidate_index < 46; candidate_index++) {
+	if(location_to_object_index[candidate_index] > 31) continue;
 	assert(0 <= compatible_configuration_count && compatible_configuration_count < 12);
-	assert(0 <= i && i < 46);
-	compatible_boards[compatible_configuration_count][i] = get_object_state_id(m_locations[i]);
+	assert(0 <= candidate_index && candidate_index < 46);
+	compatible_boards[compatible_configuration_count][candidate_index] = get_object_state_id(m_locations[candidate_index]);
       }
       compatible_configuration_count++;
     } else {
@@ -346,46 +346,46 @@ int Position::enumerate_compatible_configurations(unsigned char compatible_board
 
 	// Hidden slots extend into the first four-slot player-hand group.
 	if(first_unknown_location < 42) {
-	  for(int i = 0; i < 4; i++) {
-	    for(int j = 0; j < 42; j++) {
-	      if(location_to_object_index[j] > 31) continue;
-	      if(get_object_state_id(m_locations[j]) == 7) {
+	  for(int candidate_index = 0; candidate_index < 4; candidate_index++) {
+	    for(int slot_index = 0; slot_index < 42; slot_index++) {
+	      if(location_to_object_index[slot_index] > 31) continue;
+	      if(get_object_state_id(m_locations[slot_index]) == 7) {
 		assert(0 <= compatible_configuration_count && compatible_configuration_count < 12);
-		compatible_boards[compatible_configuration_count][j] = 1;
+		compatible_boards[compatible_configuration_count][slot_index] = 1;
 	      } else {
 		assert(0 <= compatible_configuration_count && compatible_configuration_count < 12);
-		compatible_boards[compatible_configuration_count][j] = get_object_state_id(m_locations[j]);
+		compatible_boards[compatible_configuration_count][slot_index] = get_object_state_id(m_locations[slot_index]);
 	      }
 	    }
-	    for(int j = 0; j < 4; j++) {
-	      if(j == i) {
+	    for(int slot_index = 0; slot_index < 4; slot_index++) {
+	      if(slot_index == candidate_index) {
 		assert(0 <= compatible_configuration_count && compatible_configuration_count < 12);
-		assert(j + 42 >= 0 && j + 42 <= 45);
-		compatible_boards[compatible_configuration_count][j + 42] = 2;
+		assert(slot_index + 42 >= 0 && slot_index + 42 <= 45);
+		compatible_boards[compatible_configuration_count][slot_index + 42] = 2;
 	      } else {
 		assert(0 <= compatible_configuration_count && compatible_configuration_count < 12);
-		assert(j + 42 >= 0 && j + 42 <= 45);
-		compatible_boards[compatible_configuration_count][j + 42] = 1;
+		assert(slot_index + 42 >= 0 && slot_index + 42 <= 45);
+		compatible_boards[compatible_configuration_count][slot_index + 42] = 1;
 	      }
 	    }
 	    compatible_configuration_count++;
 	  }
 	} else {
-	  for(int i = 0; i < unknown_piece_count; i++) {
-	    for(int j = 0; j < first_unknown_location; j++) {
-	      if(location_to_object_index[j] > 31) continue;
+	  for(int candidate_index = 0; candidate_index < unknown_piece_count; candidate_index++) {
+	    for(int slot_index = 0; slot_index < first_unknown_location; slot_index++) {
+	      if(location_to_object_index[slot_index] > 31) continue;
 	      assert(0 <= compatible_configuration_count && compatible_configuration_count < 12);
-	      compatible_boards[compatible_configuration_count][j] = get_object_state_id(m_locations[j]);
+	      compatible_boards[compatible_configuration_count][slot_index] = get_object_state_id(m_locations[slot_index]);
 	    }
-	    for(int j = 0; j < unknown_piece_count; j++) {
-	      if(j == i) {
+	    for(int slot_index = 0; slot_index < unknown_piece_count; slot_index++) {
+	      if(slot_index == candidate_index) {
 		assert(0 <= compatible_configuration_count && compatible_configuration_count < 12);
-		assert(j + first_unknown_location >= 0 && j + first_unknown_location <= 45);
-		compatible_boards[compatible_configuration_count][j + first_unknown_location] = 2;
+		assert(slot_index + first_unknown_location >= 0 && slot_index + first_unknown_location <= 45);
+		compatible_boards[compatible_configuration_count][slot_index + first_unknown_location] = 2;
 	      } else {
 		assert(0 <= compatible_configuration_count && compatible_configuration_count < 12);
-		assert(j + first_unknown_location >= 0 && j + first_unknown_location <= 45);
-		compatible_boards[compatible_configuration_count][j + first_unknown_location] = 1;
+		assert(slot_index + first_unknown_location >= 0 && slot_index + first_unknown_location <= 45);
+		compatible_boards[compatible_configuration_count][slot_index + first_unknown_location] = 1;
 	      }
 	    }
 	    compatible_configuration_count++;
@@ -393,47 +393,47 @@ int Position::enumerate_compatible_configurations(unsigned char compatible_board
 	}
 	// Place one hidden Black piece in each of the two hand groups.
       } else if(hidden_black_count == 2) {
-	for(int k = 0; k < 42 - first_unknown_location; k++) {
-	  for(int i = 0; i < 4; i++) {
-	    for(int j = 0; j < first_unknown_location; j++) {
-	      if(location_to_object_index[j] > 31) continue;
+	for(int first_group_choice = 0; first_group_choice < 42 - first_unknown_location; first_group_choice++) {
+	  for(int candidate_index = 0; candidate_index < 4; candidate_index++) {
+	    for(int slot_index = 0; slot_index < first_unknown_location; slot_index++) {
+	      if(location_to_object_index[slot_index] > 31) continue;
 	      assert(0 <= compatible_configuration_count && compatible_configuration_count < 12);
-	      compatible_boards[compatible_configuration_count][j] = get_object_state_id(m_locations[j]);
+	      compatible_boards[compatible_configuration_count][slot_index] = get_object_state_id(m_locations[slot_index]);
 	    }
-	    for(int j = 0; j < 42 - first_unknown_location; j++) {
-	      if(j == k) {
+	    for(int slot_index = 0; slot_index < 42 - first_unknown_location; slot_index++) {
+	      if(slot_index == first_group_choice) {
 		assert(0 <= compatible_configuration_count && compatible_configuration_count < 12);
-		assert(j + first_unknown_location >= 0 && j + first_unknown_location <= 45);
-		compatible_boards[compatible_configuration_count][j + first_unknown_location] = 2;
+		assert(slot_index + first_unknown_location >= 0 && slot_index + first_unknown_location <= 45);
+		compatible_boards[compatible_configuration_count][slot_index + first_unknown_location] = 2;
 	      } else {
 		assert(0 <= compatible_configuration_count && compatible_configuration_count < 12);
-		assert(j + first_unknown_location >= 0 && j + first_unknown_location <= 45);
-		compatible_boards[compatible_configuration_count][j + first_unknown_location] = 1;
+		assert(slot_index + first_unknown_location >= 0 && slot_index + first_unknown_location <= 45);
+		compatible_boards[compatible_configuration_count][slot_index + first_unknown_location] = 1;
 	      }
 	    }
-	    for(int j = 0; j < 4; j++) {
-	      if(j == i) {
+	    for(int slot_index = 0; slot_index < 4; slot_index++) {
+	      if(slot_index == candidate_index) {
 		assert(0 <= compatible_configuration_count && compatible_configuration_count < 12);
-		assert(j + 42 >= 0 && j + 42 <= 45);
-		compatible_boards[compatible_configuration_count][j + 42] = 2;
+		assert(slot_index + 42 >= 0 && slot_index + 42 <= 45);
+		compatible_boards[compatible_configuration_count][slot_index + 42] = 2;
 	      } else {
 		assert(0 <= compatible_configuration_count && compatible_configuration_count < 12);
-		assert(j + 42 >= 0 && j + 42 <= 45);
-		compatible_boards[compatible_configuration_count][j + 42] = 1;
+		assert(slot_index + 42 >= 0 && slot_index + 42 <= 45);
+		compatible_boards[compatible_configuration_count][slot_index + 42] = 1;
 	      }
 	    }
 	    compatible_configuration_count++;
 	  }
 	}
       } else {
-	for(int i = 0; i < 46; i++) {
-	  if(location_to_object_index[i] > 31) continue;
-	  if(get_object_state_id(m_locations[i]) == 7) {
+	for(int candidate_index = 0; candidate_index < 46; candidate_index++) {
+	  if(location_to_object_index[candidate_index] > 31) continue;
+	  if(get_object_state_id(m_locations[candidate_index]) == 7) {
 	    assert(0 <= compatible_configuration_count && compatible_configuration_count < 12);
-	    compatible_boards[compatible_configuration_count][i] = 1;
+	    compatible_boards[compatible_configuration_count][candidate_index] = 1;
 	  } else {
 	    assert(0 <= compatible_configuration_count && compatible_configuration_count < 12);
-	    compatible_boards[compatible_configuration_count][i] = get_object_state_id(m_locations[i]);
+	    compatible_boards[compatible_configuration_count][candidate_index] = get_object_state_id(m_locations[candidate_index]);
 	  }
 	}
 	compatible_configuration_count++;
@@ -443,10 +443,10 @@ int Position::enumerate_compatible_configurations(unsigned char compatible_board
 
     // In the final two layers, the compatible configuration is already determined.
     if(iteration >= 14) {
-      for(int i = 0; i < 46; i++) {
-	if(location_to_object_index[i] > 31) continue;
+      for(int candidate_index = 0; candidate_index < 46; candidate_index++) {
+	if(location_to_object_index[candidate_index] > 31) continue;
 	assert(0 <= compatible_configuration_count && compatible_configuration_count < 12);
-	compatible_boards[compatible_configuration_count][i] = get_object_state_id(m_locations[i]);
+	compatible_boards[compatible_configuration_count][candidate_index] = get_object_state_id(m_locations[candidate_index]);
       }
       compatible_configuration_count++;
     } else {
@@ -454,46 +454,46 @@ int Position::enumerate_compatible_configurations(unsigned char compatible_board
 
 	// Hidden slots extend into the first four-slot player-hand group.
 	if(first_unknown_location < 42) {
-	  for(int i = 0; i < 4; i++) {
-	    for(int j = 0; j < 42; j++) {
-	      if(location_to_object_index[j] > 31) continue;
-	      if(get_object_state_id(m_locations[j]) == 7) {
+	  for(int candidate_index = 0; candidate_index < 4; candidate_index++) {
+	    for(int slot_index = 0; slot_index < 42; slot_index++) {
+	      if(location_to_object_index[slot_index] > 31) continue;
+	      if(get_object_state_id(m_locations[slot_index]) == 7) {
 		assert(0 <= compatible_configuration_count && compatible_configuration_count < 12);
-		compatible_boards[compatible_configuration_count][j] = 2;
+		compatible_boards[compatible_configuration_count][slot_index] = 2;
 	      } else {
 		assert(0 <= compatible_configuration_count && compatible_configuration_count < 12);
-		compatible_boards[compatible_configuration_count][j] = get_object_state_id(m_locations[j]);
+		compatible_boards[compatible_configuration_count][slot_index] = get_object_state_id(m_locations[slot_index]);
 	      }
 	    }
-	    for(int j = 0; j < 4; j++) {
-	      if(j == i) {
+	    for(int slot_index = 0; slot_index < 4; slot_index++) {
+	      if(slot_index == candidate_index) {
 		assert(0 <= compatible_configuration_count && compatible_configuration_count < 12);
-		assert(j + 42 >= 0 && j + 42 <= 45);
-		compatible_boards[compatible_configuration_count][j + 42] = 1;
+		assert(slot_index + 42 >= 0 && slot_index + 42 <= 45);
+		compatible_boards[compatible_configuration_count][slot_index + 42] = 1;
 	      } else {
 		assert(0 <= compatible_configuration_count && compatible_configuration_count < 12);
-		assert(j + 42 >= 0 && j + 42 <= 45);
-		compatible_boards[compatible_configuration_count][j + 42] = 2;
+		assert(slot_index + 42 >= 0 && slot_index + 42 <= 45);
+		compatible_boards[compatible_configuration_count][slot_index + 42] = 2;
 	      }
 	    }
 	    compatible_configuration_count++;
 	  }
 	} else {
-	  for(int i = 0; i < unknown_piece_count; i++) {
-	    for(int j = 0; j < first_unknown_location; j++) {
-	      if(location_to_object_index[j] > 31) continue;
+	  for(int candidate_index = 0; candidate_index < unknown_piece_count; candidate_index++) {
+	    for(int slot_index = 0; slot_index < first_unknown_location; slot_index++) {
+	      if(location_to_object_index[slot_index] > 31) continue;
 	      assert(0 <= compatible_configuration_count && compatible_configuration_count < 12);
-	      compatible_boards[compatible_configuration_count][j] = get_object_state_id(m_locations[j]);
+	      compatible_boards[compatible_configuration_count][slot_index] = get_object_state_id(m_locations[slot_index]);
 	    }
-	    for(int j = 0; j < unknown_piece_count; j++) {
-	      if(j == i) {
+	    for(int slot_index = 0; slot_index < unknown_piece_count; slot_index++) {
+	      if(slot_index == candidate_index) {
 		assert(0 <= compatible_configuration_count && compatible_configuration_count < 12);
-		assert(j + first_unknown_location >= 0 && j + first_unknown_location <= 45);
-		compatible_boards[compatible_configuration_count][j + first_unknown_location] = 1;
+		assert(slot_index + first_unknown_location >= 0 && slot_index + first_unknown_location <= 45);
+		compatible_boards[compatible_configuration_count][slot_index + first_unknown_location] = 1;
 	      } else {
 		assert(0 <= compatible_configuration_count && compatible_configuration_count < 12);
-		assert(j + first_unknown_location >= 0 && j + first_unknown_location <= 45);
-		compatible_boards[compatible_configuration_count][j + first_unknown_location] = 2;
+		assert(slot_index + first_unknown_location >= 0 && slot_index + first_unknown_location <= 45);
+		compatible_boards[compatible_configuration_count][slot_index + first_unknown_location] = 2;
 	      }
 	    }
 	    compatible_configuration_count++;
@@ -501,47 +501,47 @@ int Position::enumerate_compatible_configurations(unsigned char compatible_board
 	}
 	// Symmetric case: place one hidden White piece in each hand group.
       } else if(hidden_white_count == 2) {
-	for(int k = 0; k < 42 - first_unknown_location; k++) {
-	  for(int i = 0; i < 4; i++) {
-	    for(int j = 0; j < first_unknown_location; j++) {
-	      if(location_to_object_index[j] > 31) continue;
+	for(int first_group_choice = 0; first_group_choice < 42 - first_unknown_location; first_group_choice++) {
+	  for(int candidate_index = 0; candidate_index < 4; candidate_index++) {
+	    for(int slot_index = 0; slot_index < first_unknown_location; slot_index++) {
+	      if(location_to_object_index[slot_index] > 31) continue;
 	      assert(0 <= compatible_configuration_count && compatible_configuration_count < 12);
-	      compatible_boards[compatible_configuration_count][j] = get_object_state_id(m_locations[j]);
+	      compatible_boards[compatible_configuration_count][slot_index] = get_object_state_id(m_locations[slot_index]);
 	    }
-	    for(int j = 0; j < 42 - first_unknown_location; j++) {
-	      if(j == k) {
+	    for(int slot_index = 0; slot_index < 42 - first_unknown_location; slot_index++) {
+	      if(slot_index == first_group_choice) {
 		assert(0 <= compatible_configuration_count && compatible_configuration_count < 12);
-		assert(j + first_unknown_location >= 0 && j + first_unknown_location <= 45);
-		compatible_boards[compatible_configuration_count][j + first_unknown_location] = 1;
+		assert(slot_index + first_unknown_location >= 0 && slot_index + first_unknown_location <= 45);
+		compatible_boards[compatible_configuration_count][slot_index + first_unknown_location] = 1;
 	      } else {
 		assert(0 <= compatible_configuration_count && compatible_configuration_count < 12);
-		assert(j + first_unknown_location >= 0 && j + first_unknown_location <= 45);
-		compatible_boards[compatible_configuration_count][j + first_unknown_location] = 2;
+		assert(slot_index + first_unknown_location >= 0 && slot_index + first_unknown_location <= 45);
+		compatible_boards[compatible_configuration_count][slot_index + first_unknown_location] = 2;
 	      }
 	    }
-	    for(int j = 0; j < 4; j++) {
-	      if(j == i) {
+	    for(int slot_index = 0; slot_index < 4; slot_index++) {
+	      if(slot_index == candidate_index) {
 		assert(0 <= compatible_configuration_count && compatible_configuration_count < 12);
-		assert(j + 42 >= 0 && j + 42 <= 45);
-		compatible_boards[compatible_configuration_count][j + 42] = 1;
+		assert(slot_index + 42 >= 0 && slot_index + 42 <= 45);
+		compatible_boards[compatible_configuration_count][slot_index + 42] = 1;
 	      } else {
 		assert(0 <= compatible_configuration_count && compatible_configuration_count < 12);
-		assert(j + 42 >= 0 && j + 42 <= 45);
-		compatible_boards[compatible_configuration_count][j + 42] = 2;
+		assert(slot_index + 42 >= 0 && slot_index + 42 <= 45);
+		compatible_boards[compatible_configuration_count][slot_index + 42] = 2;
 	      }
 	    }
 	    compatible_configuration_count++;
 	  }
 	}
       } else {
-	for(int i = 0; i < 46; i++) {
-	  if(location_to_object_index[i] > 31) continue;
-	  if(get_object_state_id(m_locations[i]) == 7) {
+	for(int candidate_index = 0; candidate_index < 46; candidate_index++) {
+	  if(location_to_object_index[candidate_index] > 31) continue;
+	  if(get_object_state_id(m_locations[candidate_index]) == 7) {
 	    assert(0 <= compatible_configuration_count && compatible_configuration_count < 12);
-	    compatible_boards[compatible_configuration_count][i] = 2;
+	    compatible_boards[compatible_configuration_count][candidate_index] = 2;
 	  } else {
 	    assert(0 <= compatible_configuration_count && compatible_configuration_count < 12);
-	    compatible_boards[compatible_configuration_count][i] = get_object_state_id(m_locations[i]);
+	    compatible_boards[compatible_configuration_count][candidate_index] = get_object_state_id(m_locations[candidate_index]);
 	  }
 	}
 	compatible_configuration_count++;
@@ -555,127 +555,127 @@ int Position::enumerate_compatible_configurations(unsigned char compatible_board
 // Call hide_player_hand_colors() or switch_to_opponent_view() when projecting a physical board.
 // The caller must ensure that the configuration belongs to the supplied ZDD.
 unsigned long long int Position::get_zdd_id(const ZDD& zdd) const noexcept {
-  unsigned char before_array[32] = {};
-  int before_array_iter = 0;
-  for(int j = 0; j < 46; j++) {
-    if(location_to_object_index[j] > 31) continue;
-    if(j < 38) {
-      if(m_locations[j].pieces[0] == board_object_info[0].pieces[0] && m_locations[j].pieces[1] == board_object_info[0].pieces[1]
-	 && m_locations[j].height == board_object_info[0].height) {
-	assert(before_array_iter >= 0 && before_array_iter <= 31);
-	before_array[before_array_iter] = 0;
-      } else if(m_locations[j].pieces[0] == board_object_info[1].pieces[0] && m_locations[j].pieces[1] == board_object_info[1].pieces[1]
-		&& m_locations[j].height == board_object_info[1].height) {
-	assert(before_array_iter >= 0 && before_array_iter <= 31);
-	before_array[before_array_iter] = 1;
-      } else if(m_locations[j].pieces[0] == board_object_info[2].pieces[0] && m_locations[j].pieces[1] == board_object_info[2].pieces[1]
-		&& m_locations[j].height == board_object_info[2].height) {
-	assert(before_array_iter >= 0 && before_array_iter <= 31);
-	before_array[before_array_iter] = 2;
-      } else if(m_locations[j].pieces[0] == board_object_info[3].pieces[0] && m_locations[j].pieces[1] == board_object_info[3].pieces[1]
-		&& m_locations[j].height == board_object_info[3].height) {
-	assert(before_array_iter >= 0 && before_array_iter <= 31);
-	before_array[before_array_iter] = 3;
-      } else if(m_locations[j].pieces[0] == board_object_info[4].pieces[0] && m_locations[j].pieces[1] == board_object_info[4].pieces[1]
-		&& m_locations[j].height == board_object_info[4].height) {
-	assert(before_array_iter >= 0 && before_array_iter <= 31);
-	before_array[before_array_iter] = 4;
-      } else if(m_locations[j].pieces[0] == board_object_info[5].pieces[0] && m_locations[j].pieces[1] == board_object_info[5].pieces[1]
-		&& m_locations[j].height == board_object_info[5].height) {
-	assert(before_array_iter >= 0 && before_array_iter <= 31);
-	before_array[before_array_iter] = 5;
-      } else if(m_locations[j].pieces[0] == board_object_info[6].pieces[0] && m_locations[j].pieces[1] == board_object_info[6].pieces[1]
-		&& m_locations[j].height == board_object_info[6].height) {
-	assert(before_array_iter >= 0 && before_array_iter <= 31);
-	before_array[before_array_iter] = 6;
+  unsigned char object_state_ids[32] = {};
+  int object_index = 0;
+  for(int location_index = 0; location_index < 46; location_index++) {
+    if(location_to_object_index[location_index] > 31) continue;
+    if(location_index < 38) {
+      if(m_locations[location_index].pieces[0] == board_object_info[0].pieces[0] && m_locations[location_index].pieces[1] == board_object_info[0].pieces[1]
+	 && m_locations[location_index].height == board_object_info[0].height) {
+	assert(object_index >= 0 && object_index <= 31);
+	object_state_ids[object_index] = 0;
+      } else if(m_locations[location_index].pieces[0] == board_object_info[1].pieces[0] && m_locations[location_index].pieces[1] == board_object_info[1].pieces[1]
+		&& m_locations[location_index].height == board_object_info[1].height) {
+	assert(object_index >= 0 && object_index <= 31);
+	object_state_ids[object_index] = 1;
+      } else if(m_locations[location_index].pieces[0] == board_object_info[2].pieces[0] && m_locations[location_index].pieces[1] == board_object_info[2].pieces[1]
+		&& m_locations[location_index].height == board_object_info[2].height) {
+	assert(object_index >= 0 && object_index <= 31);
+	object_state_ids[object_index] = 2;
+      } else if(m_locations[location_index].pieces[0] == board_object_info[3].pieces[0] && m_locations[location_index].pieces[1] == board_object_info[3].pieces[1]
+		&& m_locations[location_index].height == board_object_info[3].height) {
+	assert(object_index >= 0 && object_index <= 31);
+	object_state_ids[object_index] = 3;
+      } else if(m_locations[location_index].pieces[0] == board_object_info[4].pieces[0] && m_locations[location_index].pieces[1] == board_object_info[4].pieces[1]
+		&& m_locations[location_index].height == board_object_info[4].height) {
+	assert(object_index >= 0 && object_index <= 31);
+	object_state_ids[object_index] = 4;
+      } else if(m_locations[location_index].pieces[0] == board_object_info[5].pieces[0] && m_locations[location_index].pieces[1] == board_object_info[5].pieces[1]
+		&& m_locations[location_index].height == board_object_info[5].height) {
+	assert(object_index >= 0 && object_index <= 31);
+	object_state_ids[object_index] = 5;
+      } else if(m_locations[location_index].pieces[0] == board_object_info[6].pieces[0] && m_locations[location_index].pieces[1] == board_object_info[6].pieces[1]
+		&& m_locations[location_index].height == board_object_info[6].height) {
+	assert(object_index >= 0 && object_index <= 31);
+	object_state_ids[object_index] = 6;
       }
-      before_array_iter++;
+      object_index++;
     } else {
-      if(m_locations[j].pieces[0] == hand_object_info[0].pieces[0] && m_locations[j].pieces[1] == hand_object_info[0].pieces[1]
-	 && m_locations[j].height == hand_object_info[0].height) {
-	assert(before_array_iter >= 0 && before_array_iter <= 31);
-	before_array[before_array_iter] = 0;
-      } else if(m_locations[j].pieces[0] == hand_object_info[1].pieces[0] && m_locations[j].pieces[1] == hand_object_info[1].pieces[1]
-		&& m_locations[j].height == hand_object_info[1].height) {
-	assert(before_array_iter >= 0 && before_array_iter <= 31);
-	before_array[before_array_iter] = 1;
-      } else if(m_locations[j].pieces[0] == hand_object_info[2].pieces[0] && m_locations[j].pieces[1] == hand_object_info[2].pieces[1]
-		&& m_locations[j].height == hand_object_info[2].height) {
-	assert(before_array_iter >= 0 && before_array_iter <= 31);
-	before_array[before_array_iter] = 2;
-      } else if(m_locations[j].pieces[0] == hand_object_info[3].pieces[0] && m_locations[j].pieces[1] == hand_object_info[3].pieces[1]
-		&& m_locations[j].height == hand_object_info[3].height) {
-	assert(before_array_iter >= 0 && before_array_iter <= 31);
-	before_array[before_array_iter] = 3;
+      if(m_locations[location_index].pieces[0] == hand_object_info[0].pieces[0] && m_locations[location_index].pieces[1] == hand_object_info[0].pieces[1]
+	 && m_locations[location_index].height == hand_object_info[0].height) {
+	assert(object_index >= 0 && object_index <= 31);
+	object_state_ids[object_index] = 0;
+      } else if(m_locations[location_index].pieces[0] == hand_object_info[1].pieces[0] && m_locations[location_index].pieces[1] == hand_object_info[1].pieces[1]
+		&& m_locations[location_index].height == hand_object_info[1].height) {
+	assert(object_index >= 0 && object_index <= 31);
+	object_state_ids[object_index] = 1;
+      } else if(m_locations[location_index].pieces[0] == hand_object_info[2].pieces[0] && m_locations[location_index].pieces[1] == hand_object_info[2].pieces[1]
+		&& m_locations[location_index].height == hand_object_info[2].height) {
+	assert(object_index >= 0 && object_index <= 31);
+	object_state_ids[object_index] = 2;
+      } else if(m_locations[location_index].pieces[0] == hand_object_info[3].pieces[0] && m_locations[location_index].pieces[1] == hand_object_info[3].pieces[1]
+		&& m_locations[location_index].height == hand_object_info[3].height) {
+	assert(object_index >= 0 && object_index <= 31);
+	object_state_ids[object_index] = 3;
       }
-      before_array_iter++;
+      object_index++;
     }
   }
-  return zdd.encode_configuration(before_array, 32);
+  return zdd.encode_configuration(object_state_ids, 32);
 }
 
 // Legacy movement helper, not the legal-action generator used by current analysis.
 // Retained unchanged; its eight-direction loop exceeds the five-element offset table.
 // Do not use it as a substitute for generate_legal_actions().
 bool Position::has_legacy_white_move() const noexcept {
-  for(int loc = 7; loc < 42; loc++){
-    if (location_to_object_index[loc] == 99) continue;
+  for(int location_index = 7; location_index < 42; location_index++){
+    if (location_to_object_index[location_index] == 99) continue;
     
-    if(m_locations[loc].height >= 1 && m_locations[loc].pieces[m_locations[loc].height - 1] == 'W') {
-      if(loc >= 37) return true;
+    if(m_locations[location_index].height >= 1 && m_locations[location_index].pieces[m_locations[location_index].height - 1] == 'W') {
+      if(location_index >= 37) return true;
       for(int direction_index = 0; direction_index < 8; direction_index++) {
 	int direction_offset = movement_offsets[direction_index];
-	if(location_to_object_index[loc + direction_offset] == 99 || m_locations[loc + direction_offset].height == 3) continue;
+	if(location_to_object_index[location_index + direction_offset] == 99 || m_locations[location_index + direction_offset].height == 3) continue;
 	return true;
-	assert(m_locations[loc].pieces[m_locations[loc].height - 1] == 'W');
+	assert(m_locations[location_index].pieces[m_locations[location_index].height - 1] == 'W');
       }
     }
   }
   return false;
 }
 
-// Flood-fill orthogonally connected top pieces of color z using board coordinates.
+// Flood-fill orthogonally connected top pieces of the requested color using board coordinates.
 // m_component_visited prevents double counting; reset it before an independent search.
 // This helper modifies only the component-search workspace.
-int Position::count_connected_pieces(int x, int y, int z) noexcept {
-  assert(x >= -1 && x <= 4);
-  assert(y >= -1 && y <= 4);
-  assert(z == 'W' || z == 'B');
-  if(x == -1 || x == 4 || y == -1 || y == 4) return 0;
-  int locid = 14 + x + 5 * y;
-  assert(locid >= 0 && locid <= 45);
-  assert(x + 4 * y >= 0 && x + 4 * y <= 15);
-  if(m_locations[locid].pieces[0] == '.') return 0;
-  assert(m_locations[locid].height - 1 >= 0 && m_locations[locid].height - 1 <= 1);
-  if(m_locations[locid].pieces[m_locations[locid].height - 1] != z) return 0;
-  if(m_component_visited[x + 4 * y] == 1) return 0;
-  m_component_visited[x + 4 * y] = 1;
-  return 1 + count_connected_pieces(x + 1, y, z) + count_connected_pieces(x, y + 1, z) + count_connected_pieces(x - 1, y, z) + count_connected_pieces(x, y - 1, z);
+int Position::count_connected_pieces(int column, int row, int color) noexcept {
+  assert(column >= -1 && column <= 4);
+  assert(row >= -1 && row <= 4);
+  assert(color == 'W' || color == 'B');
+  if(column == -1 || column == 4 || row == -1 || row == 4) return 0;
+  int object_index = 14 + column + 5 * row;
+  assert(object_index >= 0 && object_index <= 45);
+  assert(column + 4 * row >= 0 && column + 4 * row <= 15);
+  if(m_locations[object_index].pieces[0] == '.') return 0;
+  assert(m_locations[object_index].height - 1 >= 0 && m_locations[object_index].height - 1 <= 1);
+  if(m_locations[object_index].pieces[m_locations[object_index].height - 1] != color) return 0;
+  if(m_component_visited[column + 4 * row] == 1) return 0;
+  m_component_visited[column + 4 * row] = 1;
+  return 1 + count_connected_pieces(column + 1, row, color) + count_connected_pieces(column, row + 1, color) + count_connected_pieces(column - 1, row, color) + count_connected_pieces(column, row - 1, color);
 }
 
-// Check components touching a or b (internal location indices).
+// Check components touching first_location or second_location (internal location indices).
 // Return 1 for White, 2 for Black, or 0 if neither checked component has size >= 4.
 // This is a local component helper, not a viewpoint-relative terminal test.
-int Position::check_placement_component(int a, int b) noexcept {
-  int result;
-  for(int k = 0; k < 16; k++) m_component_visited[k] = 0;
-  if(a == 100 || b == 100) return 0;
+int Position::check_placement_component(int first_location, int second_location) noexcept {
+  int component_size;
+  for(int cell_index = 0; cell_index < 16; cell_index++) m_component_visited[cell_index] = 0;
+  if(first_location == 100 || second_location == 100) return 0;
   
-  result = count_connected_pieces((a - 14) % 5, (a - 14) / 5, m_locations[a].pieces[m_locations[a].height - 1]);
-  if(result >= 4) {
-    if(m_locations[a].pieces[m_locations[a].height - 1] == 'W') {
+  component_size = count_connected_pieces((first_location - 14) % 5, (first_location - 14) / 5, m_locations[first_location].pieces[m_locations[first_location].height - 1]);
+  if(component_size >= 4) {
+    if(m_locations[first_location].pieces[m_locations[first_location].height - 1] == 'W') {
       return 1;
-    } else if(m_locations[a].pieces[m_locations[a].height - 1] == 'B') {
+    } else if(m_locations[first_location].pieces[m_locations[first_location].height - 1] == 'B') {
       return 2;
     }
   } else {
-    for(int k = 0; k < 16; k++) m_component_visited[k] = 0;
+    for(int cell_index = 0; cell_index < 16; cell_index++) m_component_visited[cell_index] = 0;
   }
-  result = count_connected_pieces((b - 14) % 5, (b - 14) / 5, m_locations[b].pieces[m_locations[b].height - 1]);
-  if(result >= 4) {
-    if(m_locations[b].pieces[m_locations[b].height - 1] == 'W') {
+  component_size = count_connected_pieces((second_location - 14) % 5, (second_location - 14) / 5, m_locations[second_location].pieces[m_locations[second_location].height - 1]);
+  if(component_size >= 4) {
+    if(m_locations[second_location].pieces[m_locations[second_location].height - 1] == 'W') {
       return 1;
-    } else if(m_locations[b].pieces[m_locations[b].height - 1] == 'B') {
+    } else if(m_locations[second_location].pieces[m_locations[second_location].height - 1] == 'B') {
       return 2;
     }
   }
@@ -688,24 +688,24 @@ int Position::check_placement_component(int a, int b) noexcept {
 // Results 2/3 mean win/loss for viewpoint, not for the player to move.
 // This test does not return a full-board draw; apply_action() handles the final placement.
 int Position::terminal_result(int viewpoint, int iteration) noexcept {
-  int i, j;
-  int result1, result2;
+  int row, column;
+  int component_size, outcome;
   int white_component_found = 0;
   int black_component_found = 0;
   
-  for(int k = 0; k < 16; k++) m_component_visited[k] = 0;
-  for(i = 0; i < 4; i++) {
-    for(j = 0; j < 4; j++) {
-      assert(14 + j + 5 * i >= 0 && 14 + j + 5 * i <= 45);
-      if(m_locations[14 + j + 5 * i].height == 0) {
+  for(int cell_index = 0; cell_index < 16; cell_index++) m_component_visited[cell_index] = 0;
+  for(row = 0; row < 4; row++) {
+    for(column = 0; column < 4; column++) {
+      assert(14 + column + 5 * row >= 0 && 14 + column + 5 * row <= 45);
+      if(m_locations[14 + column + 5 * row].height == 0) {
 	continue;
       }
-      if(m_component_visited[j + 4 * i] == 1) continue;
-      assert(14 + j + 5 * i >= 0 && 14 + j + 5 * i <= 45);
-      result1 = count_connected_pieces(j, i, m_locations[14 + j + 5 * i].pieces[m_locations[14 + j + 5 * i].height - 1]);
-      if(result1 >= 4 && m_locations[14 + j + 5 * i].pieces[m_locations[14 + j + 5 * i].height - 1] == 'W') {
+      if(m_component_visited[column + 4 * row] == 1) continue;
+      assert(14 + column + 5 * row >= 0 && 14 + column + 5 * row <= 45);
+      component_size = count_connected_pieces(column, row, m_locations[14 + column + 5 * row].pieces[m_locations[14 + column + 5 * row].height - 1]);
+      if(component_size >= 4 && m_locations[14 + column + 5 * row].pieces[m_locations[14 + column + 5 * row].height - 1] == 'W') {
 	white_component_found = 1;
-      } else if(result1 >= 4 && m_locations[14 + j + 5 * i].pieces[m_locations[14 + j + 5 * i].height - 1] == 'B') {
+      } else if(component_size >= 4 && m_locations[14 + column + 5 * row].pieces[m_locations[14 + column + 5 * row].height - 1] == 'B') {
 	black_component_found = 1;
       }
       if(white_component_found == 1 && black_component_found == 1) break;
@@ -713,29 +713,29 @@ int Position::terminal_result(int viewpoint, int iteration) noexcept {
   }
   if(viewpoint == 0) {
     if(white_component_found == 1 && black_component_found == 1) {
-      if(iteration % 2 == 0) result2 = 2;
-      else result2 = 3;
+      if(iteration % 2 == 0) outcome = 2;
+      else outcome = 3;
     } else if(white_component_found == 1 && black_component_found == 0) {
-      result2 = 2;
+      outcome = 2;
     } else if(white_component_found == 0 && black_component_found == 1) {
-      result2 = 3;
+      outcome = 3;
     } else {
       return 0;
     }
   } else {
     if(white_component_found == 1 && black_component_found == 1) {
-      if(iteration % 2 == 0) result2 = 3;
-      else result2 = 2;
+      if(iteration % 2 == 0) outcome = 3;
+      else outcome = 2;
     } else if(white_component_found == 1 && black_component_found == 0) {
-      result2 = 3;
+      outcome = 3;
     } else if(white_component_found == 0 && black_component_found == 1) {
-      result2 = 2;
+      outcome = 2;
     } else {
-      result2 = 0;
+      outcome = 0;
     }
   }
   
-  return result2;
+  return outcome;
 }
 
 // Test the two final hand slots only; this is not a scan of every hand slot.
@@ -747,71 +747,77 @@ bool Position::are_hand_endpoints_empty() noexcept {
 // Legacy consistency checker, not used by the current analysis.
 // Its ranges and empty-slot indexing need review before use with the current representation.
 bool Position::check_legacy_configuration() noexcept {
-  int nw = 0;
-  int nb = 0;
-  int nw_set1 = 0, nw_set2 = 0, nw_set3 = 0, nw_set4 = 0;
-  int nb_set1 = 0, nb_set2 = 0, nb_set3 = 0, nb_set4 = 0;
-  int f = 0;
+  int white_count = 0;
+  int black_count = 0;
+  int first_opponent_group_white_count = 0, second_opponent_group_white_count = 0,
+    first_player_group_white_count = 0, second_player_group_white_count = 0;
+  int first_opponent_group_black_count = 0, second_opponent_group_black_count = 0,
+    first_player_group_black_count = 0, second_player_group_black_count = 0;
+  int nonempty_hand_slot_seen = 0;
   
-  for(int i = 0; i < 8; i++) {
-    if(m_locations[i].height == 0 && (m_locations[i].pieces[0] != '.' || m_locations[i].pieces[1] != '.')) return false;
-    if(f == 1 && m_locations[i].pieces[m_locations[i].height - 1] == '.') return false;
-    if(m_locations[i].height >= 1) {
-      f = 1;
-      if(m_locations[i].height >= 2) return false;
-      if(m_locations[i].pieces[m_locations[i].height - 1] == 'W') {
-	if(i < 4) nw_set1++;
-	else nw_set2++;
-	nw++;
-	if(nw_set1 >= 2 || nw_set2 >= 2) return false;
-      } else if(m_locations[i].pieces[m_locations[i].height - 1] == 'B') {
-	if(i < 4) nb_set1++;
-	else nb_set2++;
-	nb++;
-	if(nb_set1 >= 4 || nb_set2 >= 4) return false;
+  for(int location_index = 0; location_index < 8; location_index++) {
+    if(m_locations[location_index].height == 0 && (m_locations[location_index].pieces[0] != '.' || m_locations[location_index].pieces[1] != '.')) return false;
+    if(nonempty_hand_slot_seen == 1 && m_locations[location_index].pieces[m_locations[location_index].height - 1] == '.') return false;
+    if(m_locations[location_index].height >= 1) {
+      nonempty_hand_slot_seen = 1;
+      if(m_locations[location_index].height >= 2) return false;
+      if(m_locations[location_index].pieces[m_locations[location_index].height - 1] == 'W') {
+	if(location_index < 4) first_opponent_group_white_count++;
+	else second_opponent_group_white_count++;
+	white_count++;
+	if(first_opponent_group_white_count >= 2 || second_opponent_group_white_count >= 2) return false;
+      } else if(m_locations[location_index].pieces[m_locations[location_index].height - 1] == 'B') {
+	if(location_index < 4) first_opponent_group_black_count++;
+	else second_opponent_group_black_count++;
+	black_count++;
+	if(first_opponent_group_black_count >= 4 || second_opponent_group_black_count >= 4) return false;
       }
     }
   }
-  f = 0;
-  for(int i = 8; i < 16; i++) {
-    if(m_locations[i].height == 0 && (m_locations[i].pieces[0] != '.' || m_locations[i].pieces[1] != '.')) return false;
-    if(f == 1 && m_locations[i].pieces[m_locations[i].height - 1] == '.') return false;
-    if(m_locations[i].height >= 1) {
-      f = 1;
-      if(m_locations[i].height >= 2) return false;
-      if(m_locations[i].pieces[m_locations[i].height - 1] == 'W') {
-	if(i < 12) nw_set3++;
-	else nw_set4++;
-	nw++;
-	if(nw_set3 >= 4 || nw_set4 >= 4) return false;
-      } else if(m_locations[i].pieces[m_locations[i].height - 1] == 'B') {
-	if(i < 12) nb_set3++;
-	else nb_set4++;
-	nb++;
-	if(nb_set3 >= 2 || nb_set4 >= 2) return false;
+  nonempty_hand_slot_seen = 0;
+  for(int location_index = 8; location_index < 16; location_index++) {
+    if(m_locations[location_index].height == 0 && (m_locations[location_index].pieces[0] != '.' || m_locations[location_index].pieces[1] != '.')) return false;
+    if(nonempty_hand_slot_seen == 1 && m_locations[location_index].pieces[m_locations[location_index].height - 1] == '.') return false;
+    if(m_locations[location_index].height >= 1) {
+      nonempty_hand_slot_seen = 1;
+      if(m_locations[location_index].height >= 2) return false;
+      if(m_locations[location_index].pieces[m_locations[location_index].height - 1] == 'W') {
+	if(location_index < 12) first_player_group_white_count++;
+	else second_player_group_white_count++;
+	white_count++;
+	if(first_player_group_white_count >= 4 || second_player_group_white_count >= 4) return false;
+      } else if(m_locations[location_index].pieces[m_locations[location_index].height - 1] == 'B') {
+	if(location_index < 12) first_player_group_black_count++;
+	else second_player_group_black_count++;
+	black_count++;
+	if(first_player_group_black_count >= 2 || second_player_group_black_count >= 2) return false;
       }
     }
   }
 
-  if(nw >= 9 || nb >= 9) return false;
-  if(nw_set1 + nw_set2 + nb_set1 + nb_set2 < nw_set3 + nw_set4 + nb_set3 + nb_set4) return false;
-  if(nw_set1 + nw_set2 + nb_set1 + nb_set2 > nw_set3 + nw_set4 + nb_set3 + nb_set4 + 1) return false;
+  if(white_count >= 9 || black_count >= 9) return false;
+  if(first_opponent_group_white_count + second_opponent_group_white_count + first_opponent_group_black_count + second_opponent_group_black_count <
+     first_player_group_white_count + second_player_group_white_count + first_player_group_black_count + second_player_group_black_count)
+    return false;
+  if(first_opponent_group_white_count + second_opponent_group_white_count + first_opponent_group_black_count + second_opponent_group_black_count >
+     first_player_group_white_count + second_player_group_white_count + first_player_group_black_count + second_player_group_black_count + 1)
+    return false;
   
-  for(int i = 22; i < 41; i++) {
-    if(location_to_object_index[i] == 99) continue;
-    if(m_locations[i].height == 0 && (m_locations[i].pieces[0] != '.' || m_locations[i].pieces[1] != '.')) return false;
-    if(m_locations[i].height >= 1) {
-      if(m_locations[i].pieces[0] == '.') return false;
-      if(m_locations[i].height >= 3) return false;
-      if(m_locations[i].pieces[0] == 'W') nw++;
-      if(m_locations[i].pieces[1] == 'W') nw++;
-      if(m_locations[i].pieces[0] == 'B') nb++;
-      if(m_locations[i].pieces[1] == 'B') nb++;
-      if(nw >= 9 || nb >= 9) return false;
+  for(int location_index = 22; location_index < 41; location_index++) {
+    if(location_to_object_index[location_index] == 99) continue;
+    if(m_locations[location_index].height == 0 && (m_locations[location_index].pieces[0] != '.' || m_locations[location_index].pieces[1] != '.')) return false;
+    if(m_locations[location_index].height >= 1) {
+      if(m_locations[location_index].pieces[0] == '.') return false;
+      if(m_locations[location_index].height >= 3) return false;
+      if(m_locations[location_index].pieces[0] == 'W') white_count++;
+      if(m_locations[location_index].pieces[1] == 'W') white_count++;
+      if(m_locations[location_index].pieces[0] == 'B') black_count++;
+      if(m_locations[location_index].pieces[1] == 'B') black_count++;
+      if(white_count >= 9 || black_count >= 9) return false;
     }
   }
 
-  if(nw + nb != 16) return false;
+  if(white_count + black_count != 16) return false;
   return true;
 }
 
@@ -826,7 +832,7 @@ int Position::apply_action(const Action& action, int viewpoint, int iteration) n
   int white_component_found = 0;
   char placed_color = 'a';
   
-  for(int k = 0; k < 16; k++) m_component_visited[k] = 0;    
+  for(int cell_index = 0; cell_index < 16; cell_index++) m_component_visited[cell_index] = 0;    
   
   if(action.hand_source != 100 && action.placement_destination != 100) {
     assert(action.hand_source >= 0 && action.hand_source <= 45);
@@ -849,7 +855,7 @@ int Position::apply_action(const Action& action, int viewpoint, int iteration) n
 	assert(action.placement_destination >= 0 && action.placement_destination <= 45);
 	placed_color = m_locations[action.placement_destination].pieces[m_locations[action.placement_destination].height - 1];
       }
-      for(int k = 0; k < 16; k++) m_component_visited[k] = 0;
+      for(int cell_index = 0; cell_index < 16; cell_index++) m_component_visited[cell_index] = 0;
     }
   }
 
@@ -882,10 +888,10 @@ int Position::apply_action(const Action& action, int viewpoint, int iteration) n
 	  count_connected_pieces((action.placement_destination - 14) % 5, (action.placement_destination - 14) / 5,
 				 m_locations[action.placement_destination].pieces[m_locations[action.placement_destination].height - 1]);
 	if(post_move_component_size >= 4 && placed_color == m_locations[action.placement_destination].pieces[m_locations[action.placement_destination].height - 1]) {
-	  int fourafter2 =
+	  int destination_component_size =
 	    count_connected_pieces((action.move_destination - 14) % 5, (action.move_destination - 14) / 5,
 				   m_locations[action.move_destination].pieces[m_locations[action.move_destination].height - 1]);
-	  if(fourafter2 >= 4 && placed_color != m_locations[action.move_destination].pieces[m_locations[action.move_destination].height - 1]) {
+	  if(destination_component_size >= 4 && placed_color != m_locations[action.move_destination].pieces[m_locations[action.move_destination].height - 1]) {
 	    white_component_found = 1;
 	    black_component_found = 1;
 	  }
@@ -903,7 +909,7 @@ int Position::apply_action(const Action& action, int viewpoint, int iteration) n
 	if(post_move_component_size < 4) {
 	  white_component_found = 0;
 	  black_component_found = 0;
-	  for(int k = 0; k < 16; k++) m_component_visited[k] = 0;
+	  for(int cell_index = 0; cell_index < 16; cell_index++) m_component_visited[cell_index] = 0;
 	  assert(action.move_destination >= 0 && action.move_destination <= 45);
 	  post_move_component_size =
 	    count_connected_pieces((action.move_destination - 14) % 5, (action.move_destination - 14) / 5,
@@ -965,15 +971,15 @@ void Position::count_locked_pieces(int& white_count, int& black_count) const noe
   for(int row = 0; row < 4; row++) {
     for(int col = 0; col < 4; col++) {
 
-      const int loc = 14 + 5 * row + col;
-      if(m_locations[loc].pieces[1] == '.') {
+      const int location_index = 14 + 5 * row + col;
+      if(m_locations[location_index].pieces[1] == '.') {
 	continue;
       }
 
-      if(m_locations[loc].pieces[0] == 'W') {
+      if(m_locations[location_index].pieces[0] == 'W') {
 	white_count++;
       }
-      else if(m_locations[loc].pieces[0] == 'B') {
+      else if(m_locations[location_index].pieces[0] == 'B') {
 	black_count++;
       }
       else {

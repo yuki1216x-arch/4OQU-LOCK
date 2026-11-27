@@ -26,10 +26,10 @@ private:
   int m_component_visited[16];   // Scratch marks for connected-component searches.
 public:
   Position() noexcept;
-  Position(unsigned long long int x, const ZDD& zdd) noexcept;
-  void load_configuration(unsigned long long int x, const ZDD& zdd) noexcept;
+  Position(unsigned long long int configuration_id, const ZDD& zdd) noexcept;
+  void load_configuration(unsigned long long int configuration_id, const ZDD& zdd) noexcept;
   // Reconstruct one physical board from the compatible-board array.
-  void load_compatible_configuration(unsigned char compatible_boards[12][46], int n) noexcept;
+  void load_compatible_configuration(unsigned char compatible_boards[12][46], int configuration_index) noexcept;
   // Swap hands and hide the new player hand colors.
   void switch_to_opponent_view() noexcept;
   // Keep the next nonempty player-hand piece visible and hide later colors.
@@ -39,17 +39,17 @@ public:
   // Return an action count, or -1 viewpoint win, -2 viewpoint loss, -3 unknown.
   int generate_legal_actions(Action actions[1000], int viewpoint, int iteration) noexcept;
   unsigned long long int get_zdd_id(const ZDD& zdd) const noexcept;
-  int get_object_state_id(const LocationInfo& a) noexcept;
+  int get_object_state_id(const LocationInfo& location) noexcept;
   // Fill up to 12 compatible physical boards for this viewpoint and iteration.
   int enumerate_compatible_configurations(unsigned char compatible_boards[12][46], int viewpoint, int iteration) noexcept;
   // This probe changes the stored position to an opponent-view configuration.
   bool opponent_has_hidden_information(unsigned char compatible_boards[12][46], int viewpoint, int iteration) noexcept;
   // Legacy declaration with no implementation in this repository; not used by current callers.
-  void set_unknown(int a) noexcept;
+  void set_unknown(int location_index) noexcept;
   // Legacy helpers retained for compatibility; not used by the current analysis.
   bool has_legacy_white_move() const noexcept;
-  int count_connected_pieces(int x, int y, int z) noexcept;
-  int check_placement_component(int a, int b) noexcept;
+  int count_connected_pieces(int column, int row, int color) noexcept;
+  int check_placement_component(int first_location, int second_location) noexcept;
   bool are_hand_endpoints_empty() noexcept;
   bool check_legacy_configuration() noexcept;
   // Modify the position in place; the caller must reload it before trying another action.
