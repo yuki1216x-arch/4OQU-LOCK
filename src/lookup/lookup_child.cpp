@@ -69,7 +69,7 @@ int main(int argc, char *argv[]) {
   Table child_table(15 - iteration, child_database_path.c_str(), child_bits_per_entry, configuration_counts[viewpoint][15 - iteration]);
   Table opponent_child_table(15 - iteration, opponent_child_database_path.c_str(), child_bits_per_entry, configuration_counts[1 - viewpoint][15 - iteration]);
 
-  if(parent_table.get_value(configuration_id) == v_win) {
+  if(parent_table.get_label(configuration_id) == v_win) {
     std::cout << "this configuration is win" << endl;
   }
 
@@ -131,16 +131,16 @@ int main(int argc, char *argv[]) {
 	    if(child_view_index == 0) {
 	      position.hide_player_hand_colors();
 	      child_configuration_id = position.get_zdd_id(*child_zdd);
-	      int child_label = child_table.get_value(child_configuration_id);
+	      int child_label = child_table.get_label(child_configuration_id);
 	      assert(child_label >= 0 && child_label <= 5);
 	      if(child_label == v_win) {
 		winning_child_count++;
 		action_win_length = max((int)child_table.get_game_length(child_configuration_id) + 1, action_win_length);
-	      } else if(child_label == v_lose) {
+	      } else if(child_label == v_loss) {
 		losing_child_count++;
-	      } else if(child_label == v_notlose) {
+	      } else if(child_label == v_no_loss) {
 		no_loss_child_count++;
-	      } else if(child_label == v_notwin) {
+	      } else if(child_label == v_no_win) {
 		no_win_child_count++;
 	      } else if(child_label == v_draw) {
 		drawing_child_count++;
@@ -148,16 +148,16 @@ int main(int argc, char *argv[]) {
 	    } else {
 	      position.switch_to_opponent_view();
 	      child_configuration_id = position.get_zdd_id(*opponent_child_zdd);
-	      int child_label = opponent_child_table.get_value(child_configuration_id);
+	      int child_label = opponent_child_table.get_label(child_configuration_id);
 	      assert(child_label >= 0 && child_label <= 5);
 	      if(child_label == v_win) {
 		losing_child_count++;
-	      } else if(child_label == v_lose) {
+	      } else if(child_label == v_loss) {
 		winning_child_count++;
 		action_win_length = max((int)opponent_child_table.get_game_length(child_configuration_id) + 1, action_win_length);
-	      } else if(child_label == v_notlose) {
+	      } else if(child_label == v_no_loss) {
 		no_win_child_count++;
-	      } else if(child_label == v_notwin) {
+	      } else if(child_label == v_no_win) {
 		no_loss_child_count++;
 	      } else if(child_label == v_draw) {
 		drawing_child_count++;

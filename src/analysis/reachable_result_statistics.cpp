@@ -63,18 +63,18 @@ int main(int argc, char* argv[]) {
     if(reachability_table.get(configuration_id) == 0) continue;
 
     ++reachable_configuration_count;
-    const auto outcome_label = result_table.get_value(configuration_id);
+    const auto outcome_label = result_table.get_label(configuration_id);
     if(outcome_label == v_win) {
       ++win_count;
       ++win_length_counts[result_table.get_game_length(configuration_id)];
-    } else if(outcome_label == v_lose) {
+    } else if(outcome_label == v_loss) {
       ++loss_count;
       ++loss_length_counts[result_table.get_game_length(configuration_id)];
     } else if(outcome_label == v_draw) {
       ++draw_count;
-    } else if(outcome_label == v_notlose) {
+    } else if(outcome_label == v_no_loss) {
       ++no_loss_count;
-    } else if(outcome_label == v_notwin) {
+    } else if(outcome_label == v_no_win) {
       ++no_win_count;
     } else {
       assert(outcome_label == v_unknown);

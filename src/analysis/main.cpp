@@ -313,31 +313,31 @@ static void run_coordinator(int iteration, int viewpoint, const char* parent_dat
 		  long long int child_configuration_id = child_configuration_ids[child_view_index][j][m];
 		  if(child_configuration_id >= 0) {
 		    if(child_view_index == 0) {
-		      int child_label = self_view_child_table.get_value((unsigned long long int)child_configuration_id);
+		      int child_label = self_view_child_table.get_label((unsigned long long int)child_configuration_id);
 		      assert(child_label >= 0 && child_label <= 5);
 		      if(child_label == v_win) {
 			winning_child_count++;
 			action_win_length = max((int)self_view_child_table.get_game_length((unsigned long long int)child_configuration_id) + 1, action_win_length);
-		      } else if(child_label == v_lose) {
+		      } else if(child_label == v_loss) {
 			losing_child_count++;
-		      } else if(child_label == v_notlose) {
+		      } else if(child_label == v_no_loss) {
 			no_loss_child_count++;
-		      } else if(child_label == v_notwin) {
+		      } else if(child_label == v_no_win) {
 			no_win_child_count++;
 		      } else if(child_label == v_draw) {
 			drawing_child_count++;
 		      } else {}
 		    } else {
-		      int child_label = opponent_view_child_table.get_value((unsigned long long int)child_configuration_id);
+		      int child_label = opponent_view_child_table.get_label((unsigned long long int)child_configuration_id);
 		      assert(child_label >= 0 && child_label <= 5);
 		      if(child_label == v_win) {
 			losing_child_count++;
-		      } else if(child_label == v_lose) {
+		      } else if(child_label == v_loss) {
 			winning_child_count++;
 			action_win_length = max((int)opponent_view_child_table.get_game_length((unsigned long long int)child_configuration_id) + 1, action_win_length);
-		      } else if(child_label == v_notlose) {
+		      } else if(child_label == v_no_loss) {
 			no_win_child_count++;
-		      } else if(child_label == v_notwin) {
+		      } else if(child_label == v_no_win) {
 			no_loss_child_count++;
 		      } else if(child_label == v_draw) {
 			drawing_child_count++;
@@ -462,33 +462,33 @@ static void run_coordinator(int iteration, int viewpoint, const char* parent_dat
 		    long long int opponent_child_configuration_id = opponent_child_configuration_ids[child_view_index][j][k][m];
 		    if(opponent_child_configuration_id >= 0) {
 		      if(child_view_index == 0) {
-			int opponent_child_label = self_view_child_table.get_value((unsigned long long int)opponent_child_configuration_id);
+			int opponent_child_label = self_view_child_table.get_label((unsigned long long int)opponent_child_configuration_id);
 			assert(opponent_child_label >= 0 && opponent_child_label <= 5);
 			if(opponent_child_label == v_win) {
 			  self_winning_child_count++;
-			} else if(opponent_child_label == v_lose) {
+			} else if(opponent_child_label == v_loss) {
 			  self_losing_child_count++;
 			  action_loss_length = max((int)self_view_child_table.get_game_length((unsigned long long int)opponent_child_configuration_id) + 1, action_loss_length);
 			} else if(opponent_child_label == v_draw) {
 			  self_drawing_child_count++;
-			} else if(opponent_child_label == v_notlose) {
+			} else if(opponent_child_label == v_no_loss) {
 			  self_no_loss_child_count++;
-			} else if(opponent_child_label == v_notwin) {
+			} else if(opponent_child_label == v_no_win) {
 			  self_no_win_child_count++;
 			}
 		      } else {
-			int opponent_child_label = opponent_view_child_table.get_value((unsigned long long int)opponent_child_configuration_id);
+			int opponent_child_label = opponent_view_child_table.get_label((unsigned long long int)opponent_child_configuration_id);
 			assert(opponent_child_label >= 0 && opponent_child_label <= 5);
 			if(opponent_child_label == v_win) {
 			  self_losing_child_count++;
 			  action_loss_length = max((int)opponent_view_child_table.get_game_length((unsigned long long int)opponent_child_configuration_id) + 1, action_loss_length);
-			} else if(opponent_child_label == v_lose) {
+			} else if(opponent_child_label == v_loss) {
 			  self_winning_child_count++;
 			} else if(opponent_child_label == v_draw) {
 			  self_drawing_child_count++;
-			} else if(opponent_child_label == v_notlose) {
+			} else if(opponent_child_label == v_no_loss) {
 			  self_no_win_child_count++;
-			} else if(opponent_child_label == v_notwin) {
+			} else if(opponent_child_label == v_no_win) {
 			  self_no_loss_child_count++;
 			}
 		      }
@@ -607,17 +607,17 @@ static void run_coordinator(int iteration, int viewpoint, const char* parent_dat
 	    win_length_counts[win_length]++;
 	  } else if(action_count_or_result == -2 || action_count_or_result == -5) {
 	    assert(loss_length >= 0 && loss_length <= 16 - iteration);
-	    parent_table.set(configuration_id, v_lose, loss_length);
+	    parent_table.set(configuration_id, v_loss, loss_length);
 	    loss_count++;
 	    loss_length_counts[loss_length]++;
 	  } else if(action_count_or_result == -8) {
 	    parent_table.set(configuration_id, v_draw, 0ULL);
 	    draw_count++;
 	  } else if(action_count_or_result == -6) {
-	    parent_table.set(configuration_id, v_notlose, 0ULL);
+	    parent_table.set(configuration_id, v_no_loss, 0ULL);
 	    no_loss_count++;
 	  } else if(action_count_or_result == -7) {
-	    parent_table.set(configuration_id, v_notwin, 0ULL);
+	    parent_table.set(configuration_id, v_no_win, 0ULL);
 	    no_win_count++;
 	  } else {
 	    unknown_count++;
@@ -637,7 +637,7 @@ static void run_coordinator(int iteration, int viewpoint, const char* parent_dat
 
   cout << "[analysis] Writing database: " << parent_database_path << endl;
   {
-    OutTable database_writer(16 - iteration, parent_database_path, configuration_count, bits_per_entry);
+    TableWriter database_writer(16 - iteration, parent_database_path, configuration_count, bits_per_entry);
     for(unsigned long long int i = 0; i < configuration_count; i++) {
       database_writer.write(parent_table.get(i));
     }

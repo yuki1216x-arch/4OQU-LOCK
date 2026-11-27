@@ -91,7 +91,7 @@ OutcomeStats analyze(int turn, int viewpoint)
       if(position.terminal_result(viewpoint, turn) != 0) continue;
 
       // Get the outcome label.
-      const unsigned int outcome_label = result_table.get_value(configuration_id);
+      const unsigned int outcome_label = result_table.get_label(configuration_id);
 
       // Count each outcome label.
       switch(outcome_label)
@@ -100,7 +100,7 @@ OutcomeStats analyze(int turn, int viewpoint)
 	  stats.win++;
 	  break;
 
-	case v_lose:
+	case v_loss:
 	  stats.loss++;
 	  break;
 
@@ -112,11 +112,11 @@ OutcomeStats analyze(int turn, int viewpoint)
 	  stats.unknown++;
 	  break;
 
-	case v_notwin:
+	case v_no_win:
 	  stats.no_win++;
 	  break;
 
-	case v_notlose:
+	case v_no_loss:
 	  stats.no_loss++;
 	  break;
 

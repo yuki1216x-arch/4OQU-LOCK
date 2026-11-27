@@ -167,7 +167,7 @@ int main(int argc, char* argv[])
      * The value is also used for the nonterminal statistics.
      */
     
-    const bool is_win = (result_table.get_value(configuration_id) == v_win);    
+    const bool is_win = (result_table.get_label(configuration_id) == v_win);    
     if(is_win) {
       win_count[locked_white][locked_black]++;
       total_win++;

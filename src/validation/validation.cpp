@@ -139,10 +139,10 @@ namespace {
 
   unsigned flip_label(unsigned label) {
     switch (label) {
-    case v_win: return v_lose;
-    case v_lose: return v_win;
-    case v_notwin: return v_notlose;
-    case v_notlose: return v_notwin;
+    case v_win: return v_loss;
+    case v_loss: return v_win;
+    case v_no_win: return v_no_loss;
+    case v_no_loss: return v_no_win;
     default: return label;
     }
   }
@@ -150,7 +150,7 @@ namespace {
   unsigned evaluate_child(Position position, const Action& action, int iteration, int source_viewpoint, int child_viewpoint, const ChildLayer& child) {
     const int result = position.apply_action(action, source_viewpoint, iteration);
     if(result == 2) return v_win;
-    if(result == 3) return v_lose;
+    if(result == 3) return v_loss;
     if(result == 10) return v_draw;
     if(result != 0 || !child.table)
       throw std::runtime_error("Unexpected action result when evaluating a child");
@@ -161,9 +161,9 @@ namespace {
     if(child_id >= child.configuration_count)
       throw std::runtime_error("Child ID outside the result table: " + std::to_string(child_id));
 
-    // get_value() extracts the outcome without the stored game length.
-    const unsigned label = child.table->get_value(child_id);
-    if(label > v_notwin) throw std::runtime_error("Invalid child outcome label");
+    // get_label() extracts the outcome without the stored game length.
+    const unsigned label = child.table->get_label(child_id);
+    if(label > v_no_win) throw std::runtime_error("Invalid child outcome label");
     return source_viewpoint == child_viewpoint ? label : flip_label(label);
   }
 
@@ -189,7 +189,7 @@ namespace {
       for(int board_index = 0; board_index < board_count; ++board_index) {
 	position.load_compatible_configuration(boards, board_index);
 	const unsigned label = evaluate_child(position, actions[action_index], iteration, viewpoint, child_viewpoint, child);
-	if(label != v_win && (require_win || (label != v_notlose && label != v_draw))) {
+	if(label != v_win && (require_win || (label != v_no_loss && label != v_draw))) {
 	  supported = false;
 	  break;
 	}
@@ -231,26 +231,26 @@ namespace {
     ConfigurationId unknown_count = 0;
     const auto count = configuration_counts[viewpoint][16 - iteration];
     for(ConfigurationId id = 0; id < count; ++id) {
-      const unsigned label = parent->get_value(id);
+      const unsigned label = parent->get_label(id);
       Position position;
       position.load_configuration(id, parent_zdd);
       const int terminal = position.terminal_result(viewpoint, iteration);
       bool valid = false;
       try {
 	if(terminal == 2 || terminal == 3) {
-	  valid = label == (terminal == 2 ? v_win : v_lose);
+	  valid = label == (terminal == 2 ? v_win : v_loss);
 	} else if(label == v_unknown) {
 	  ++unknown_count;
 	  continue;
-	} else if(label <= v_notwin) {
+	} else if(label <= v_no_win) {
 	  bool supports_self = false;
 	  bool supports_opponent = false;
 	  // A proof may use either child table; each proof uses one viewpoint throughout.
 	  for(int child_view = 0; child_view < 2; ++child_view) {
-	    if(!supports_self && (label == v_win || label == v_notlose || label == v_draw))
+	    if(!supports_self && (label == v_win || label == v_no_loss || label == v_draw))
 	      supports_self = supports_outcome(position, iteration, viewpoint, child_view, children[child_view], label == v_win);
-	    if(!supports_opponent && (label == v_lose || label == v_notwin || label == v_draw))
-	      supports_opponent = supports_opponent_outcome(position, iteration, viewpoint, child_view, children[child_view], label == v_lose);
+	    if(!supports_opponent && (label == v_loss || label == v_no_win || label == v_draw))
+	      supports_opponent = supports_opponent_outcome(position, iteration, viewpoint, child_view, children[child_view], label == v_loss);
 	  }
 	  valid = label == v_draw ? supports_self && supports_opponent : supports_self || supports_opponent;
 	}

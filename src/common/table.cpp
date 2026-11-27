@@ -1,158 +1,146 @@
 #include "table.hpp"
 
-// 表(4bit)を読み込むクラス
-class InTable {
+// Sequential reader for the header and low-bit-first packed entries.
+class TableReader {
 private:
   unsigned char m_buffer;
-  int m_num_keep;
-  fstream m_ofs;
+  int m_buffered_entry_count;
+  fstream m_stream;
 
 public:
-  InTable() = delete; 
-  InTable(int iter, const string &s, size_t num) noexcept;
-  ~InTable() noexcept {
-    assert(m_num_keep == 0);
-    if (! m_ofs) {
+  TableReader() = delete; 
+  TableReader(int remaining_placements, const string &database_path, size_t configuration_count) noexcept;
+  ~TableReader() noexcept {
+    // Unused bits in the final byte are padding, not additional configurations.
+    if (!m_stream) {
       cerr << "Read Error" << endl;
       terminate();
     }
-    m_ofs.close();  //ファイルを閉じる
+    m_stream.close();
   }
   
   unsigned int read(size_t bits_per_entry) noexcept {
     assert(8 % bits_per_entry == 0);
-    if(m_num_keep == 0) {
-      if(!m_ofs.read((char*)&m_buffer, 1U)) {  //1byteリード
+    if(m_buffered_entry_count == 0) {
+      if(!m_stream.read((char*)&m_buffer, 1U)) {
 	std::cerr << "Error: failed to read byte from file\n";
 	std::terminate();
       }
-      m_num_keep = 8 / bits_per_entry;
+      m_buffered_entry_count = 8 / bits_per_entry;
     }
 
     unsigned int mask = (1U << bits_per_entry) - 1U;
-    unsigned int val = static_cast<unsigned int>(m_buffer) & mask;   //今のbuffer(アドレス)の1111(15U)と＆を取って、値を読み取る(val)
+    unsigned int label = static_cast<unsigned int>(m_buffer) & mask;
     
-    m_buffer >>=  bits_per_entry; //4bit分アドレスを進める
-    m_num_keep--;
+    m_buffer >>=  bits_per_entry;
+    m_buffered_entry_count--;
 
-    return val;
+    return label;
   }
 };
 
-//iter: 表を読み込むときに、今週目か, s: ファイル名, num: 配置数
-InTable::InTable(int iter, const string &s, size_t num) noexcept : m_buffer(0), m_num_keep(0), m_ofs(s, fstream::in | fstream::binary) {
-  assert(iter >= 0 && iter <= 16); //iter >= 0 && iter <= 15
-  assert(s.size() > 0 && s.size() < 255);
-  unsigned char header[8];    //header[0]: 0で固定, header[1]: iterの回数, 以降: 配置数
-  std::size_t num_check = 0ULL;
-  for(int i = 0; i < 8; i++) m_ofs.read((char*)header+i, 1U); //各表(2bit)の前のヘッダーを読み込む(ヘッダーは個人的なやつ)
+TableReader::TableReader(int remaining_placements, const string &database_path, size_t configuration_count) noexcept
+  : m_buffer(0), m_buffered_entry_count(0), m_stream(database_path, fstream::in | fstream::binary) {
+  assert(remaining_placements >= 0 && remaining_placements <= 16);
+  assert(database_path.size() > 0 && database_path.size() < 255);
+  unsigned char header[8] = {};
+  std::size_t header_configuration_count = 0ULL;
+  if(!m_stream.read(reinterpret_cast<char*>(header), sizeof(header))) {
+    cerr << "[error] Incomplete database header: " << database_path << endl;
+    terminate();
+  }
   
   for(int i = 0; i < 8; i++) {
     cout << "header[" << i << "]: " << (int)header[i] << endl;
   }
 
-  //headerに記憶されている配置数を取得(256進数)
   for(int i = 5; i >= 0; i--){
-    num_check *= 256ULL;    
-    num_check += header[i+2];
+    header_configuration_count *= 256ULL;    
+    header_configuration_count += header[i+2];
   }
-  //header[0],[1]の値を正誤判定
-  if(header[0] != 0 || header[1] != iter) { //iter-1
+  
+  if(header[0] != 0 || header[1] != remaining_placements) {
     cerr << "Header Error" << endl;
     terminate();
   }
-  //配置数の確認(header[2-7])
-  if(num_check != num) {
+  
+  if(header_configuration_count != configuration_count) {
     cerr << "Size Error" << endl;
     terminate();
   }
 }
 
-Table::Table(int iter, const char* read_file_name, size_t bits_per_entry, unsigned long long int placement_size) noexcept : m_bits_per_entry(bits_per_entry), m_iteration(16 - iter) {
+Table::Table(int remaining_placements, const char* database_path, size_t bits_per_entry, unsigned long long int configuration_count) noexcept
+  : m_bits_per_entry(bits_per_entry) {
   m_entries_per_word = 64 / m_bits_per_entry;
-  m_table_size = (placement_size + m_entries_per_word - 1ULL) / m_entries_per_word;
+  m_word_count = (configuration_count + m_entries_per_word - 1ULL) / m_entries_per_word;
 
   if(m_bits_per_entry == 1) {
-    m_value_bits = 1;
+    m_label_bits = 1;
     m_game_length_bits = 0;
   } else if(m_bits_per_entry == 4) {
-    m_value_bits = 2;
+    m_label_bits = 2;
     m_game_length_bits = 2;
   } else {
     assert(m_bits_per_entry == 8);
-    m_value_bits = 3;
+    m_label_bits = 3;
     m_game_length_bits = 5;
   }
 
-  assert(read_file_name && read_file_name[0] != '\0');
-  cout << "read_file_name: " << read_file_name << endl;
+  assert(database_path && database_path[0] != '\0');
+  cout << "[table] Reading database: " << database_path << endl;
   
-  assert(iter >= 0 && iter <= 16); //iter >= 0 && iter <= 15
-  m_table = new uint64_t [m_table_size];
-  
-  fstream read_file (read_file_name, fstream::in | fstream::binary);
-  if(!read_file) {    //readファイルがなかった場合
-    cout << "no file" << endl;
-    for(size_t tableid = 0; tableid < m_table_size; tableid++) m_table[tableid] = v_unknown; //全ての表を0にする
+  assert(remaining_placements >= 0 && remaining_placements <= 16);
+  // set() reads neighboring bits, so initialize words before loading entries.
+  m_table = new uint64_t [m_word_count]();
+
+  // Preserve constructor behavior: missing input starts with unknown/zero entries.
+  fstream database_file(database_path, fstream::in | fstream::binary);
+  if(!database_file) {
+    cout << "[table] Database unavailable; initializing unknown entries" << endl;
+    for(size_t word_index = 0; word_index < m_word_count; word_index++) m_table[word_index] = v_unknown;
   } else {
     {   
-      unsigned long long int nwin = 0, nlose = 0, ndraw = 0, nunknown = 0, lunknown = 0; // lunknownが最後のunknownの番号(配置数-1しておく)
-      unsigned long long int nnotwin = 0, nnotlose = 0;
+      unsigned long long int win_count = 0, loss_count = 0, draw_count = 0, unknown_count = 0, last_unknown_id = 0;
+      unsigned long long int no_win_count = 0, no_loss_count = 0;
       
-      cout << "aaaa" << endl;
-      InTable in_table(iter, read_file_name, placement_size); //ここのInTableでエラー
-      cout << "bbbb" << endl;
-      for(unsigned long long int i = 0; i < placement_size; i++) {
-	unsigned int entry = in_table.read(m_bits_per_entry);   //in_Tableからidを一つずつ読み込んでいき、その値をvに代入
-	unsigned int value = (unsigned int)((1U << m_value_bits) - 1U) & entry;
-	// unsigned int game_length = (unsigned int)((1U << m_game_length_bits) - 1U) & (entry >> m_value_bits);
+      TableReader reader(remaining_placements, database_path, configuration_count);
+      
+      for(unsigned long long int i = 0; i < configuration_count; i++) {
+	unsigned int entry = reader.read(m_bits_per_entry);
+	unsigned int label = (unsigned int)((1U << m_label_bits) - 1U) & entry;
 	
-	if(value == v_win) {
-	  nwin++;
-	}else if(value == v_unknown) {
-	  nunknown++;
-	  lunknown = i;
-	} else if(value == v_draw) {
-	  ndraw++;
-	} else if(value == v_notlose) {
-	  nnotlose++;
-	} else if(value == v_notwin) {
-	  nnotwin++;
+	if(label == v_win) {
+	  win_count++;
+	}else if(label == v_unknown) {
+	  unknown_count++;
+	  last_unknown_id = i;
+	} else if(label == v_draw) {
+	  draw_count++;
+	} else if(label == v_no_loss) {
+	  no_loss_count++;
+	} else if(label == v_no_win) {
+	  no_win_count++;
 	} else {
-	  nlose++;
+	  loss_count++;
 	} 
 	set(i, entry);
       }
 
       if(m_bits_per_entry == 1) {
-	cout << "before nreachable  =  " << nwin << endl;
-	cout << "before nunreachable  =  " << nunknown << endl;
+	cout << "[table] Loaded reachable entries: " << win_count << endl;
+	cout << "[table] Loaded unreachable entries: " << unknown_count << endl;
       } else {
 	assert(m_bits_per_entry == 4 || m_bits_per_entry == 8);
-	cout << "before nwin  =  " << nwin << endl;
-	cout << "before nlose  =  " << nlose << endl;
-	cout << "before nnotlose = " << nnotlose << endl;
-	cout << "before nnotwin = " << nnotwin << endl;
-	cout << "before nunknown  =  " << nunknown << endl;
-	cout << "last unknown  =  " << lunknown << endl;
+	cout << "[table] Loaded win labels: " << win_count << endl;
+	cout << "[table] Loaded loss labels: " << loss_count << endl;
+	cout << "[table] Loaded draw labels: " << draw_count << endl;
+	cout << "[table] Loaded no-loss labels: " << no_loss_count << endl;
+	cout << "[table] Loaded no-win labels: " << no_win_count << endl;
+	cout << "[table] Loaded unknown labels: " << unknown_count << endl;
+	cout << "[table] last unknown configuration ID: " << last_unknown_id << endl;
       }
     }
   }
-  read_file.close();
+  database_file.close();
 }
-
-/*void OutTable::write(unsigned int entry) noexcept {    
-  // put bites to m_buffer
-  if(m_iteration >= 12) {
-    m_buffer |= static_cast<unsigned char>(entry << (m_num_keep * 4));
-    if (++m_num_keep < 2) return;
-    m_ofs.write((char*)&m_buffer, 1U);
-    m_num_keep = 0;
-    m_buffer = 0U;
-  } else {
-    m_buffer |= static_cast<unsigned char>(entry);
-    m_ofs.write((char*)&m_buffer, 1U);
-    m_buffer = 0U;
-  }
-}
-*/

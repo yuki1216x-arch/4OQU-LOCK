@@ -16,96 +16,100 @@ using std::cerr;
 using std::endl;
 using std::terminate;
 
-enum { v_unknown = 0, v_win = 1, v_lose = 2, v_draw = 3, v_notlose = 4, v_notwin = 5};
+// Stored label values are part of the existing binary format.
+enum { v_unknown = 0, v_win = 1, v_loss = 2, v_draw = 3, v_no_loss = 4, v_no_win = 5};
 
+// An in-memory table indexed by configuration ID.
+// 1 bit: reachability; 4 bits: 2 label + 2 game-length bits;
+// 8 bits: 3 label + 5 game-length bits. Length bits are above label bits.
 class Table {
 private:
-  uint64_t *m_table;  //これで配置数分*2
-  unsigned long long int m_table_size;
+  uint64_t *m_table;   // Packed entries; first entry occupies the high bits of each word.
+  unsigned long long int m_word_count;
   size_t m_bits_per_entry;
   size_t m_entries_per_word;
-  size_t m_value_bits;
+  size_t m_label_bits;
   size_t m_game_length_bits;
-  int m_iteration;
 
-  unsigned int merge_value(unsigned int value, unsigned int game_length) noexcept {
-    if(value != v_win && value != v_lose) assert(game_length == 0);
-    return (((unsigned int)((1U << m_game_length_bits) - 1U) & game_length) << m_value_bits) | ((unsigned int)((1U << m_value_bits) - 1U) & value);
+  unsigned int pack_entry(unsigned int label, unsigned int game_length) noexcept {
+    if(label != v_win && label != v_loss) assert(game_length == 0);
+    return (((unsigned int)((1U << m_game_length_bits) - 1U) & game_length) << m_label_bits) | ((unsigned int)((1U << m_label_bits) - 1U) & label);
   }
 
 public:
-  Table(int iter, const char* read_file_name, size_t bits_per_entry, unsigned long long int placement_size) noexcept;
+  Table(int remaining_placements, const char* database_path, size_t bits_per_entry, unsigned long long int configuration_count) noexcept;
   ~Table() noexcept { delete [] m_table; }
-  
-  //引数で与えたid番のw,l,unkを得る
+
+  // Return the packed label and game length, or the reachability bit.
   unsigned int get(unsigned long long int id) const noexcept {
-    unsigned long long int id64 = id / m_entries_per_word;
-    unsigned long long int id1 = (id % m_entries_per_word) * m_bits_per_entry;
-    assert(id64 < m_table_size);
-    unsigned int v = (unsigned int)((1U << m_bits_per_entry) - 1U) & (unsigned int)(m_table[id64] >> (64ULL-id1-m_bits_per_entry));
-    return v;
+    unsigned long long int word_index = id / m_entries_per_word;
+    unsigned long long int bit_offset = (id % m_entries_per_word) * m_bits_per_entry;
+    assert(word_index < m_word_count);
+    unsigned int entry = (unsigned int)((1U << m_bits_per_entry) - 1U) & (unsigned int)(m_table[word_index] >> (64ULL - bit_offset - m_bits_per_entry));
+    return entry;
   }
-  unsigned int get_value(unsigned long long int id) const noexcept { return (unsigned int)((1U << m_value_bits) - 1U) & get(id); }
-  unsigned int get_game_length(unsigned long long int id) const noexcept { return (unsigned int)((1U << m_game_length_bits) - 1U) & (get(id) >> m_value_bits); }
+  unsigned int get_label(unsigned long long int id) const noexcept { return (unsigned int)((1U << m_label_bits) - 1U) & get(id); }
+  unsigned int get_game_length(unsigned long long int id) const noexcept { return (unsigned int)((1U << m_game_length_bits) - 1U) & (get(id) >> m_label_bits); }
   
-  //表(2bit)のid2番のところにu2(w,l,unk)をセットする関数
+  // Replace one entry while preserving neighboring entries.
   void set(unsigned long long int id, unsigned int entry) noexcept {
-    unsigned long long int id64 = id / m_entries_per_word;
-    unsigned long long int id1 = (id % m_entries_per_word) * m_bits_per_entry;
-    unsigned long long int mask = (unsigned long long int)((1U << m_bits_per_entry) - 1U) << (64ULL-id1-m_bits_per_entry);
-    assert(id64 < m_table_size);
-    unsigned long long int t = m_table[id64] & ~mask;
-    m_table[id64] = t | ((unsigned long long int)entry << (64ULL-id1-m_bits_per_entry));
+    unsigned long long int word_index = id / m_entries_per_word;
+    unsigned long long int bit_offset = (id % m_entries_per_word) * m_bits_per_entry;
+    unsigned long long int mask = (unsigned long long int)((1U << m_bits_per_entry) - 1U) << (64ULL - bit_offset - m_bits_per_entry);
+    assert(word_index < m_word_count);
+    unsigned long long int remaining_bits = m_table[word_index] & ~mask;
+    m_table[word_index] = remaining_bits | ((unsigned long long int)entry << (64ULL - bit_offset - m_bits_per_entry));
   }
-  void set(unsigned long long int id, unsigned int value, unsigned int game_length) noexcept { set(id, merge_value(value, game_length)); }
+  void set(unsigned long long int id, unsigned int label, unsigned int game_length) noexcept { set(id, pack_entry(label, game_length)); }
 };
 
-//1繰り返しの最後に表(4bit)を全部書き出すクラス
-class OutTable {
+// Sequential writer: 8-byte header, followed by entries packed low bits first.
+// Header: reserved 0, remaining placements, six-byte little-endian entry count.
+// Call flush() before destruction to zero-pad the last partial byte.
+class TableWriter {
 private:
   unsigned char m_buffer;
-  int m_num_keep;
-  fstream m_ofs;
+  int m_buffered_entry_count;
+  fstream m_stream;
   size_t m_bits_per_entry;
 
 public:
-  OutTable() = delete;
-  OutTable(int iter, const string &s, size_t num, size_t bits_per_entry) noexcept : m_buffer(0), m_num_keep(0), m_ofs(s, fstream::out | fstream::binary | fstream::trunc), m_bits_per_entry(bits_per_entry) {
-    assert(iter >= 0 && iter <= 16); //iter >= 0 && iter <= 15
-    assert(s.size() > 0 && s.size() < 255);
-    cout << "write" << endl;
+  TableWriter() = delete;
+  TableWriter(int remaining_placements, const string &database_path, size_t configuration_count, size_t bits_per_entry) noexcept
+    : m_buffer(0), m_buffered_entry_count(0), m_stream(database_path, fstream::out | fstream::binary | fstream::trunc), m_bits_per_entry(bits_per_entry) {
+    assert(remaining_placements >= 0 && remaining_placements <= 16);
+    assert(database_path.size() > 0 && database_path.size() < 255);
+    cout << "[table] Writing database: " << database_path << endl;
     unsigned char header[8] = {0};
     header[0] = 0;
-    header[1] = (unsigned char)iter;
+    header[1] = (unsigned char)remaining_placements;
     for(int i = 2; i < 8; i++){
-      header[i] = num % 256U;
-      num /= 256U;
+      header[i] = configuration_count % 256U;
+      configuration_count /= 256U;
     }
-    // output header[]
-    m_ofs.write((char *)header, 8U);
+    m_stream.write((char *)header, 8U);
   }
   
-  ~OutTable() noexcept {
-    // output keeping data in m_buffer;
-    assert(m_num_keep == 0);
-    if (! m_ofs) {
+  ~TableWriter() noexcept {
+    assert(m_buffered_entry_count == 0);
+    if (!m_stream) {
       cerr << "Write Error" << endl;
       terminate();
     }
-    m_ofs.close();
+    m_stream.close();
   }
 
-  //表(4bit)の各番地に書き込んでいく(bitesがw,l,unk)
   void write(unsigned int entry) noexcept {
-    m_buffer |= static_cast<unsigned char>(entry << (m_num_keep * m_bits_per_entry));
-    if(++m_num_keep < static_cast<int>(8 / m_bits_per_entry)) return;
-    m_ofs.write((char*)&m_buffer, 1U);
-    m_num_keep = 0;
+    m_buffer |= static_cast<unsigned char>(entry << (m_buffered_entry_count * m_bits_per_entry));
+    if(++m_buffered_entry_count < static_cast<int>(8 / m_bits_per_entry)) return;
+    m_stream.write((char*)&m_buffer, 1U);
+    m_buffered_entry_count = 0;
     m_buffer = 0U;
   }
 
+  // Padding entries do not change the header entry count.
   void flush() noexcept {
-    while(m_num_keep != 0) {
+    while(m_buffered_entry_count != 0) {
       write(0);
     }
   }

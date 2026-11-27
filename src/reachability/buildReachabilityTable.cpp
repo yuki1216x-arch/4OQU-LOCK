@@ -71,7 +71,7 @@ int main(int argc, char* argv[]) {
   // Every initial configuration is reachable.
   if(iteration == 0) {
     std::cout << "[output] Writing database: " << output_path << '\n';
-    OutTable writer(16 - iteration, output_path, configuration_count, reachability_bits_per_entry);
+    TableWriter writer(16 - iteration, output_path, configuration_count, reachability_bits_per_entry);
     for(unsigned long long id = 0; id < configuration_count; ++id) writer.write(reachable);
     writer.flush();
     print_summary(configuration_count, configuration_count);
@@ -122,7 +122,7 @@ int main(int argc, char* argv[]) {
   
   // Count every set bit while writing, including those loaded from an existing table.
   std::cout << "[output] Writing database: " << output_path << '\n';
-  OutTable writer(16 - iteration, output_path, configuration_count, reachability_bits_per_entry);
+  TableWriter writer(16 - iteration, output_path, configuration_count, reachability_bits_per_entry);
   unsigned long long reachable_count = 0;
   for(unsigned long long id = 0; id < configuration_count; ++id) {
     const auto label = child_table.get(id);
